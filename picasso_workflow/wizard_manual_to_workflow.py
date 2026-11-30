@@ -198,7 +198,11 @@ def apply_result_to_window(window, result):
     # still raise any of them. Also surfaced as an info line in the findings.
     gb = getattr(result, "recommended_ram_gb", None)
     if gb and hasattr(window, "cluster_memory_edit"):
-        window.cluster_memory_edit.setText(f"{gb}GB")
+        from picasso_workflow import resource_estimation
+
+        window.cluster_memory_edit.setText(
+            resource_estimation.format_mem_gb(gb)
+        )
     nodes = getattr(result, "recommended_nodes", None)
     if nodes and hasattr(window, "cluster_nodes_spin"):
         window.cluster_nodes_spin.setValue(int(nodes))
