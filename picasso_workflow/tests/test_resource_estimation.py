@@ -1,0 +1,186 @@
+"""Unit tests for the SLURM resource estimator."""
+
+from picasso_workflow import resource_estimation as re_
+
+
+def test_parse_mem_gb():
+    assert re_.parse_mem_gb("50GB") == 50.0
+    assert re_.parse_mem_gb("50G") == 50.0
+    assert re_.parse_mem_gb("512MB") == 0.5
+    assert re_.parse_mem_gb("2TB") == 2048.0
+    assert re_.parse_mem_gb("16") == 16.0
+    assert re_.parse_mem_gb(8) == 8.0
+    assert re_.parse_mem_gb("nonsense") == 0.0
+    assert re_.parse_mem_gb(None) == 0.0
+
+
+def test_format_mem_gb():
+    assert re_.format_mem_gb(16) == "16GB"
+
+
+def _single(*names):
+    return [(n, {}) for n in names]
+
+
+def test_single_dataset_baseline():
+    est = re_.estimate_resources(
+        _single(
+            "load_dataset_localizations", "undrift_from_picked", "find_similar"
+        ),
+        [],
+        channel_locs=[5_200_000],
+        default_memory_gb=4,
+        default_nodes=1,
+        default_gpus=0,
+    )
+    # 4 + 1200 B/loc * 5.2M = 10.24 GB -> round up to 12
+    assert est.memory_gb == 12
+    assert est.nodes == 1  # not an aggregation workflow
+    assert est.gpus == 0
+
+
+def test_clustering_raises_memory():
+    base = re_.estimate_resources(
+        _single("load_dataset_localizations"),
+        [],
+        channel_locs=[5_200_000],
+        default_memory_gb=4,
+    ).memory_gb
+    clustered = re_.estimate_resources(
+        _single("load_dataset_localizations", "smlm_clusterer"),
+        [],
+        channel_locs=[5_200_000],
+        default_memory_gb=4,
+    ).memory_gb
+    hdb = re_.estimate_resources(
+        _single("load_dataset_localizations", "hdbscan"),
+        [],
+        channel_locs=[5_200_000],
+        default_memory_gb=4,
+    ).memory_gb
+    assert base < clustered < hdb
+    assert clustered == 20  # 4 + 3000*5.2e6/1e9 = 19.6 -> 20
+    assert hdb == 32  # 4 + 5000*5.2e6/1e9 = 30 -> 32
+
+
+def test_aggregation_nodes_and_memory():
+    est = re_.estimate_resources(
+        _single(
+            "load_dataset_localizations", "find_similar", "undrift_from_picked"
+        ),
+        _single(
+            "load_datasets_to_aggregate",
+            "align_channels",
+            "save_datasets_aggregated",
+        ),
+        channel_locs=[5_200_000, 5_200_000, 5_200_000],
+        n_datasets=1,
+        n_channels=3,
+        default_memory_gb=4,
+    )
+    # aggregation node loads all 3 channels: 1200 * 15.6M = 18.7 GB -> 24
+    assert est.memory_gb == 24
+    assert est.nodes == 3  # one per dataset*channel
+    assert est.gpus == 0
+
+
+def test_node_cap_at_8():
+    est = re_.estimate_resources(
+        _single("load_dataset_localizations"),
+        _single("load_datasets_to_aggregate"),
+        channel_locs=[1] * 20,
+        n_datasets=4,
+        n_channels=5,  # 20 single workflows
+        default_memory_gb=4,
+    )
+    assert est.nodes == 8
+
+
+def test_gpu_requested_only_when_localizing():
+    with_loc = re_.estimate_resources(
+        _single("load_dataset_movie", "localize"),
+        [],
+        channel_locs=[1_000_000],
+        default_gpus=0,
+    )
+    assert with_loc.gpus == 1
+    without = re_.estimate_resources(
+        _single("load_dataset_localizations"),
+        [],
+        channel_locs=[1_000_000],
+        default_gpus=0,
+    )
+    assert without.gpus == 0
+    # never drops below a config default that already asked for a GPU
+    assert (
+        re_.estimate_resources(
+            _single("load_dataset_localizations"),
+            [],
+            channel_locs=[1_000_000],
+            default_gpus=1,
+        ).gpus
+        == 1
+    )
+
+
+def test_memory_never_below_config_default():
+    est = re_.estimate_resources(
+        _single("load_dataset_localizations"),
+        [],
+        channel_locs=[100_000],  # tiny
+        default_memory_gb=50,
+    )
+    assert est.memory_gb == 50  # floored at the 50 GB default, exactly
+
+
+def test_render_oversampling_adds_memory():
+    fov = 2048 * 2048
+    plain = re_.estimate_resources(
+        [("load_dataset_localizations", {}), ("render", {})],
+        [],
+        channel_locs=[1_000_000],
+        fov_px=fov,
+        pixelsize=130.0,
+    )
+    fine = re_.estimate_resources(
+        [
+            ("load_dataset_localizations", {}),
+            ("render", {"fullfov_pixelsize": 13.0}),
+        ],  # 10x oversampling
+        [],
+        channel_locs=[1_000_000],
+        fov_px=fov,
+        pixelsize=130.0,
+    )
+    assert fine.memory_gb > plain.memory_gb
+    assert any("render" in n.lower() for n in fine.notes)
+
+
+def test_nodes_never_below_config_default():
+    # aggregation with a single dataset*channel -> raw 1, but the config
+    # default of 2 nodes must floor it (contract: never below the default).
+    est = re_.estimate_resources(
+        _single("load_dataset_localizations"),
+        _single("load_datasets_to_aggregate"),
+        channel_locs=[100],
+        n_datasets=1,
+        n_channels=1,
+        default_nodes=2,
+    )
+    assert est.nodes == 2
+
+
+def test_render_map_command_does_not_crash():
+    # a per-channel ("$$map", col, default) tuple for fullfov_pixelsize must be
+    # skipped, not float()-ed into a TypeError.
+    est = re_.estimate_resources(
+        [
+            ("load_dataset_localizations", {}),
+            ("render", {"fullfov_pixelsize": ("$$map", "ffp", None)}),
+        ],
+        [],
+        channel_locs=[1_000_000],
+        fov_px=2048 * 2048,
+        pixelsize=130.0,
+    )
+    assert est.memory_gb >= 8  # computed without raising

@@ -11080,6 +11080,24 @@ class Window(QtWidgets.QMainWindow):
             self.cluster_cpu_only_check, 5, 2, 1, 2
         )
 
+        # Estimate memory / #nodes / #GPUs from the loaded workflow + its input
+        # localization files and prefill the fields (works on any established
+        # workflow, e.g. after changing inputs -- not just the wizard).
+        self.cluster_suggest_button = QtWidgets.QPushButton(
+            "Suggest resources"
+        )
+        self.cluster_suggest_button.setToolTip(
+            "Estimate memory, #nodes and #GPUs from the current workflow "
+            "modules and input localization files, and prefill them. Never "
+            "below your config defaults; you can still raise any value."
+        )
+        self.cluster_suggest_button.clicked.connect(
+            self._suggest_cluster_resources
+        )
+        cluster_config_layout.addWidget(
+            self.cluster_suggest_button, 5, 4, 1, 2
+        )
+
         # self.cluster_use_module = QtWidgets.QCheckBox("Use p-w module")
         # self.cluster_use_module.setMaximumWidth(200)
         # self.cluster_use_module.setChecked(True)
@@ -19228,6 +19246,83 @@ class Window(QtWidgets.QMainWindow):
                 f"Job submission failed!\n{result['stderr']}"
             )
             print("Failed to start SLURM on Cluster")
+
+    def _suggest_cluster_resources(self):
+        """Estimate and prefill memory / #nodes / #GPUs for the loaded workflow.
+
+        Reads the current module lists and the input localization files
+        (metadata only) and sizes the SLURM request via
+        :mod:`picasso_workflow.resource_estimation` -- the "from an established
+        workflow" counterpart to the wizard's estimate (e.g. re-run it after
+        changing inputs). Never drops below the config defaults.
+        """
+        import html as _html
+
+        from picasso_workflow import manual_to_workflow as mtw
+        from picasso_workflow import resource_estimation as re_
+
+        # Single Workflow is index 0; Aggregation (1) and Investigation (2) are
+        # both tree-based (datasets * channels) -> treat anything but 0 as such.
+        is_agg = self.workflow_type.currentIndex() != 0
+        if is_agg:
+            paths = [
+                p
+                for chans in (self.tree_data.get("file_paths") or {}).values()
+                for p in chans.values()
+                if p
+            ]
+            n_channels = len(self.tree_data.get("channels") or []) or 1
+            n_datasets = len(self.tree_data.get("datasets") or []) or 1
+            single_modules = self.single_workflow_modules
+            agg_modules = self.aggregation_workflow_modules
+        else:
+            paths = [p for p in self._dataset_movie_paths() if p]
+            n_channels = n_datasets = 1
+            single_modules = self.single_workflow_modules
+            agg_modules = []
+
+        QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
+        try:
+            channel_locs = [mtw._count_locs(p) for p in paths]
+            fov_px = next(
+                (fov for fov in (mtw._fov_px(p) for p in paths) if fov), 0
+            )
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+
+        # pixelsize from the first module that carries a literal one (a $$map
+        # tuple isn't a number -> skip, which just drops the render term).
+        pixelsize = None
+        for _name, params in single_modules or []:
+            val = params.get("pixelsize") if isinstance(params, dict) else None
+            try:
+                pixelsize = float(val)
+                break
+            except (TypeError, ValueError):
+                continue
+
+        sd = CONFIG.get("SlurmDefault", {})
+        est = re_.estimate_resources(
+            single_modules,
+            agg_modules,
+            channel_locs,
+            fov_px=fov_px,
+            pixelsize=pixelsize,
+            n_datasets=n_datasets,
+            n_channels=n_channels,
+            default_memory_gb=re_.parse_mem_gb(sd.get("memory", "4GB")),
+            default_nodes=sd.get("nodes", 1),
+            default_gpus=sd.get("gpus", 0),
+        )
+        self.cluster_memory_edit.setText(re_.format_mem_gb(est.memory_gb))
+        self.cluster_nodes_spin.setValue(est.nodes)
+        self.cluster_gpus_spin.setValue(est.gpus)
+        body = "<br>".join("• " + _html.escape(n) for n in est.notes)
+        self._update_message_box(
+            "Suggested resources",
+            f"Prefilled: <b>{est.memory_gb} GB</b>, <b>{est.nodes}</b> "
+            f"node(s), <b>{est.gpus}</b> GPU(s).<br><br>{body}",
+        )
 
     def estimate_start(self):
         host_cluster, script_path = self.assemble_slurm_scripts()

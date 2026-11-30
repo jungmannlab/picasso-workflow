@@ -194,11 +194,17 @@ def apply_result_to_window(window, result):
         window.aggregation_workflow_modules,
     )
     window._refresh_module_palette()
-    # Prefill the SLURM memory field with the estimated minimum (the user can
-    # still raise it); surfaced as an info line in the wizard's findings too.
+    # Prefill the estimated SLURM request (memory / nodes / GPU); the user can
+    # still raise any of them. Also surfaced as an info line in the findings.
     gb = getattr(result, "recommended_ram_gb", None)
     if gb and hasattr(window, "cluster_memory_edit"):
         window.cluster_memory_edit.setText(f"{gb}GB")
+    nodes = getattr(result, "recommended_nodes", None)
+    if nodes and hasattr(window, "cluster_nodes_spin"):
+        window.cluster_nodes_spin.setValue(int(nodes))
+    gpus = getattr(result, "recommended_gpus", None)
+    if gpus is not None and hasattr(window, "cluster_gpus_spin"):
+        window.cluster_gpus_spin.setValue(int(gpus))
     window.tabs.setCurrentIndex(_WORKFLOW_CONFIG_TAB)
 
 
