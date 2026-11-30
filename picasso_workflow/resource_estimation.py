@@ -1,0 +1,252 @@
+"""Estimate SLURM resources (memory / nodes / GPU) for a workflow.
+
+Rough, conservative heuristics so a cluster run doesn't under-request and OOM
+(or leave channels serialised on too few nodes). Everything here is an estimate
+the user can override; :func:`estimate_resources` returns human-readable
+``notes`` explaining each number.
+
+The model is **module-aware**: it inspects which modules a workflow runs and
+sizes memory on the heaviest one (modules run sequentially within a task, so the
+peak is the heaviest single module, not the sum), with a separate term for the
+aggregation node (which loads every channel together). Shared by the
+Manual → Workflow wizard and the Run tab's "Suggest resources" button, so an
+already-loaded workflow can be re-estimated after its input files change.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+
+# Per-localization working-set bytes, by the heaviest module class present. A
+# stage holds its localization table plus a few transient copies; clustering
+# builds neighbour structures on top (KDTree + neighbour lists), and the
+# near-quadratic ones (HDBSCAN / molecular-interaction DBSCAN) the most.
+_BYTES_PER_LOC_BASE = 1200
+_BYTES_PER_LOC_CLUSTER = 3000
+_BYTES_PER_LOC_HEAVY = 5000
+
+# Module name -> memory class. Names match AbstractModuleCollection methods.
+_CLUSTER_MODULES = {
+    "density",
+    "dbscan",
+    "smlm_clusterer",
+    "nneighbor",
+    "ripleysk2",
+    "ripleysk_average2",
+}
+_HEAVY_MODULES = {"hdbscan", "dbscan_molint"}
+# Modules that re-localize from raw movies -> GPU fitting (gpufit) pays off.
+_GPU_MODULES = {"localize"}
+_RENDER_MODULES = {"render"}
+
+_BASE_GB = 4  # interpreter + picasso / numba + libs
+_MIN_GB = 8  # never suggest a tiny request
+_ROUND_GB = 4  # round up to a friendly grid
+_RENDER_COPIES = 4  # float image + RGBA + matplotlib canvas + scaling copy
+_NODE_CAP = 8  # don't auto-request more nodes than this
+
+
+@dataclass
+class ResourceEstimate:
+    """A suggested SLURM request plus the reasoning behind it."""
+
+    memory_gb: int
+    nodes: int
+    gpus: int
+    notes: list = field(default_factory=list)
+
+
+def parse_mem_gb(mem):
+    """Parse a SLURM memory string (``"50GB"``, ``"512MB"``, ``"50G"``, ``50``)
+    to GB as a float. Returns 0.0 if it can't be parsed."""
+    if mem is None:
+        return 0.0
+    if isinstance(mem, (int, float)):
+        return float(mem)
+    m = re.match(r"\s*([0-9]*\.?[0-9]+)\s*([a-zA-Z]*)\s*$", str(mem))
+    if not m:
+        return 0.0
+    value = float(m.group(1))
+    unit = m.group(2).lower()
+    if unit in ("", "gb", "g", "gib"):
+        return value
+    if unit in ("mb", "m", "mib"):
+        return value / 1024.0
+    if unit in ("tb", "t", "tib"):
+        return value * 1024.0
+    if unit in ("kb", "k", "kib"):
+        return value / 1024.0 / 1024.0
+    return value
+
+
+def format_mem_gb(gb):
+    """Format GB as a SLURM memory string (``16`` -> ``"16GB"``)."""
+    return f"{int(gb)}GB"
+
+
+def _names(modules):
+    """Module names from a list of ``(name, params)`` tuples (or bare names)."""
+    out = []
+    for m in modules or []:
+        if isinstance(m, (list, tuple)) and m:
+            out.append(str(m[0]))
+        else:
+            out.append(str(m))
+    return out
+
+
+def _bytes_per_loc(single_names):
+    """Heaviest per-localization memory factor for the modules present."""
+    if any(n in _HEAVY_MODULES for n in single_names):
+        return _BYTES_PER_LOC_HEAVY, "heavy clustering (HDBSCAN / mol-int)"
+    if any(n in _CLUSTER_MODULES for n in single_names):
+        return _BYTES_PER_LOC_CLUSTER, "clustering"
+    return _BYTES_PER_LOC_BASE, "localization-table handling"
+
+
+def _render_bytes(single_modules, fov_px, pixelsize):
+    """Peak bytes for a full-FOV ``render`` at sub-camera-pixel resolution.
+
+    The full-FOV image is ``fov_px * oversampling**2`` float pixels (plus a few
+    working copies). At the default ``fullfov_pixelsize == pixelsize`` the
+    oversampling is 1 and this is negligible; a fine render pixel size blows it
+    up. Returns ``(bytes, oversampling)``; ``(0, 1.0)`` when it doesn't apply.
+    """
+    if not fov_px or not pixelsize:
+        return 0, 1.0
+    oversampling = 1.0
+    for m in single_modules or []:
+        if not (
+            isinstance(m, (list, tuple))
+            and m
+            and isinstance(m[0], str)
+            and m[0] in _RENDER_MODULES
+        ):
+            continue
+        params = m[1] if len(m) > 1 and isinstance(m[1], dict) else {}
+        try:
+            ffp = float(params.get("fullfov_pixelsize"))
+        except (TypeError, ValueError):
+            # e.g. a per-channel ("$$map", col, default) tuple -> skip.
+            continue
+        if ffp > 0:
+            oversampling = max(oversampling, float(pixelsize) / ffp)
+    if oversampling <= 1.0:
+        return 0, 1.0
+    render_bytes = int(fov_px * oversampling**2 * 4 * _RENDER_COPIES)
+    return render_bytes, oversampling
+
+
+def _round_up_gb(bytes_, floor_gb):
+    gb = max(_MIN_GB, _BASE_GB + bytes_ / 1e9)
+    rounded = int(math.ceil(gb / _ROUND_GB) * _ROUND_GB)
+    # Never below the config default (applied after rounding so a clean default
+    # like 50 GB stays 50, not 52).
+    return max(rounded, int(math.ceil(floor_gb)))
+
+
+def estimate_resources(
+    single_modules,
+    agg_modules,
+    channel_locs,
+    *,
+    fov_px=None,
+    pixelsize=None,
+    n_datasets=1,
+    n_channels=None,
+    default_memory_gb=4.0,
+    default_nodes=1,
+    default_gpus=0,
+):
+    """Estimate a SLURM request for a workflow.
+
+    Parameters
+    ----------
+    single_modules, agg_modules : list of (str, dict)
+        The single-dataset and aggregation module lists (``agg_modules`` empty
+        for a single-dataset workflow).
+    channel_locs : list of int
+        Localization count per channel (0 for unknown). Memory is sized on the
+        largest channel (single stage) and the sum (aggregation node).
+    fov_px : int, optional
+        Camera field of view in pixels (width * height), for the render term.
+    pixelsize : float, optional
+        Camera pixel size in nm, for the render oversampling.
+    n_datasets, n_channels : int
+        Used for the node count (one node per dataset * channel, capped).
+    default_memory_gb, default_nodes, default_gpus : numbers
+        Current config defaults; the suggestion never drops below them.
+
+    Returns
+    -------
+    ResourceEstimate
+    """
+    single_names = _names(single_modules)
+    channel_locs = [int(n or 0) for n in (channel_locs or [])]
+    n_channels = n_channels if n_channels is not None else len(channel_locs)
+    is_aggregation = bool(agg_modules)
+    notes = []
+
+    # --- memory ---------------------------------------------------------- #
+    per_loc, heaviest = _bytes_per_loc(single_names)
+    max_locs = max(channel_locs, default=0)
+    render_bytes, oversampling = _render_bytes(
+        single_modules, fov_px, pixelsize
+    )
+    single_bytes = per_loc * max_locs + render_bytes
+    # The aggregation rank loads every channel's saved localizations together.
+    agg_bytes = (
+        _BYTES_PER_LOC_BASE * sum(channel_locs) if is_aggregation else 0
+    )
+    peak_bytes = max(single_bytes, agg_bytes)
+    memory_gb = _round_up_gb(peak_bytes, default_memory_gb)
+
+    if max_locs:
+        notes.append(
+            f"Memory sized for {heaviest} on the largest channel "
+            f"(~{max_locs / 1e6:.1f}M localizations)."
+        )
+    else:
+        notes.append(
+            "Localization counts unknown; memory kept at the config default."
+        )
+    if render_bytes:
+        notes.append(
+            f"Includes a full-FOV render at ~{oversampling:.0f}x oversampling "
+            f"(~{render_bytes / 1e9:.1f} GB image)."
+        )
+    if is_aggregation and agg_bytes > single_bytes:
+        notes.append(
+            "Driven by the aggregation node loading all "
+            f"{n_channels} channels together "
+            f"(~{sum(channel_locs) / 1e6:.1f}M localizations)."
+        )
+
+    # --- nodes ----------------------------------------------------------- #
+    if is_aggregation:
+        n_single = max(1, int(n_datasets) * max(1, int(n_channels)))
+        raw_nodes = min(_NODE_CAP, n_single)
+        reason = f"one per dataset*channel ({n_single} total"
+        reason += f", capped at {_NODE_CAP})" if n_single > _NODE_CAP else ")"
+    else:
+        raw_nodes = 1
+        reason = "single-dataset workflow"
+    # Never below the config default.
+    nodes = max(raw_nodes, int(default_nodes))
+    note = f"{nodes} node(s): {reason}"
+    if nodes > raw_nodes:
+        note += "; kept at the config default"
+    notes.append(note + ".")
+
+    # --- gpus ------------------------------------------------------------ #
+    has_localize = any(n in _GPU_MODULES for n in single_names)
+    # Bump to 1 GPU when re-localizing, but never below the config default.
+    gpus = max(int(default_gpus), 1 if has_localize else 0)
+    if has_localize:
+        notes.append("GPU requested for re-localization (GPU fitting).")
+
+    return ResourceEstimate(
+        memory_gb=memory_gb, nodes=nodes, gpus=gpus, notes=notes
+    )

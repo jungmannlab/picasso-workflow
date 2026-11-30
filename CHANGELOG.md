@@ -10,6 +10,27 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+## [0.8.15] - 2026-11-27
+
+### Added
+- **Cluster resource estimation (memory + #nodes + #GPUs), module-aware.** The
+  wizard already suggested a memory floor; this generalises it. A new
+  `resource_estimation.estimate_resources` inspects the workflow's **modules**
+  (sizing memory on the heaviest: baseline localization handling →
+  clustering → HDBSCAN/molecular-interaction DBSCAN, plus a render term when the
+  render pixel size is sub-camera-pixel) and the input localization counts, and
+  returns a memory / node / GPU suggestion with human-readable reasons. Nodes:
+  one per dataset×channel for aggregation runs (capped at 8) so channels run in
+  parallel; 1 for single-dataset. GPU: requested only when the workflow
+  re-localizes (`localize`). Every number is floored at your `SlurmDefault`
+  config so it never suggests less than your default. A new **"Suggest
+  resources"** button in the Run tab estimates from the currently loaded
+  workflow + its input files (so it works after you change files, not only in
+  the wizard), and the wizard now prefills nodes and GPUs too (not just memory).
+  (`picasso_workflow/resource_estimation.py`, `picasso_workflow/gui.py`,
+  `picasso_workflow/manual_to_workflow.py`,
+  `picasso_workflow/wizard_manual_to_workflow.py`)
+
 ## [0.8.14] - 2026-11-27
 
 ### Fixed
