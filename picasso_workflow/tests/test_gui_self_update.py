@@ -52,6 +52,7 @@ def test_self_update_elevates_on_readonly_install(window, monkeypatch):
         ),
     )
     monkeypatch.setattr(window, "close", lambda: None)
+    window._self_update_pending = True
     window._on_self_update_result(True, "https://x/pw.whl")
     assert captured["elevate"] is True
     assert captured["url"] == "https://x/pw.whl"
@@ -70,6 +71,7 @@ def test_self_update_no_elevation_when_writable(window, monkeypatch):
         ),
     )
     monkeypatch.setattr(window, "close", lambda: None)
+    window._self_update_pending = True
     window._on_self_update_result(True, "https://x/pw.whl")
     assert captured["elevate"] is False
 
@@ -93,6 +95,7 @@ def test_self_update_declined_elevation_keeps_app_open(window, monkeypatch):
             title=title, warning=warning
         ),
     )
+    window._self_update_pending = True
     window._on_self_update_result(True, "https://x/pw.whl")
     assert closed["v"] is False  # not closed into a no-op
     assert box["warning"] is True
@@ -129,3 +132,41 @@ def test_prior_update_outcome_ignores_empty_log(window, monkeypatch):
     )
     window._report_prior_update_outcome()
     assert "shown" not in called
+
+
+def test_self_update_watchdog_recovers_checking_state(window, monkeypatch):
+    # A stalled network fetch must not leave the button stuck on "Checking…":
+    # the watchdog resets it and surfaces a message.
+    window._self_update_pending = True
+    window._update_now_button.setEnabled(False)
+    window._update_now_button.setText("Checking…")
+    box = {}
+    monkeypatch.setattr(
+        window,
+        "_update_message_box",
+        lambda title, html, warning=False: box.update(title=title),
+    )
+    window._self_update_check_timed_out()
+    assert window._self_update_pending is False
+    assert window._update_now_button.text() == "Update now"
+    assert window._update_now_button.isEnabled()
+    assert box["title"] == "Update check timed out"
+
+
+def test_self_update_result_ignored_after_timeout(window, monkeypatch):
+    # If the worker finally reports AFTER the watchdog fired, it's a no-op
+    # (no spawn, no dialog) -- the attempt was already handled.
+    window._self_update_pending = False
+    spawned = {"v": False}
+    monkeypatch.setattr(
+        self_update,
+        "spawn_detached_updater",
+        lambda *a, **k: spawned.update(v=True),
+    )
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox,
+        "question",
+        staticmethod(lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes),
+    )
+    window._on_self_update_result(True, "https://x/pw.whl")
+    assert spawned["v"] is False  # ignored -- no updater armed

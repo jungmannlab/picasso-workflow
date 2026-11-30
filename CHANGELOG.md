@@ -10,6 +10,14 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Fixed
+- **The self-update "Update now" button can no longer hang on "Checking…".** The
+  background release check resolves the wheel URL over the network; if that
+  stalls (e.g. a firewall/proxy, or DNS resolution — which `urllib`'s socket
+  timeout doesn't cover), the button could stay on "Checking…" indefinitely. A
+  20 s watchdog now recovers the UI and shows a clear message with the releases
+  link; a late result from the stalled worker is ignored. (`picasso_workflow/gui.py`)
+
 ## [0.8.16] - 2026-11-27
 
 ### Fixed
