@@ -16,6 +16,16 @@ Confluence: # operational target
   URL: ""
   Space: "~user"
   DefaultPage: ""
+  Username: ""
+# TLS certificate verification for Confluence connections. Default true
+# (secure): the server certificate is verified against the OS trust store (the
+# same trust your browser uses). If an internal server fails with a certificate
+# error, prefer adding its CA to the OS trust store. Set false ONLY as a last
+# resort for a server whose certificate is genuinely broken/expired and you
+# accept the risk (INSECURE). Env override: CONFLUENCE_VERIFY_SSL. (To fall
+# back to the bundled certifi CA list instead of the OS store, set the env var
+# PW_DISABLE_OS_TRUSTSTORE=1.)
+# ConfluenceVerifySSL: true
 # The cluster admin console (shared-mount Apptainer images, SLURM queue, test
 # runs) is HIDDEN from the main GUI by default -- it is cluster-admin tooling,
 # not for every user. Set enabled: true in your site/user config.yaml to show

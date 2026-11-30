@@ -10,6 +10,66 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+## [0.8.20] - 2026-11-30
+
+### Added
+- **Confluence TLS now verifies against the OS trust store, with a
+  `ConfluenceVerifySSL` escape hatch.** A Confluence "Test connection" to an
+  internal server could fail with `SSLError: certificate verify failed`
+  (e.g. `certificate has expired`) even though the server opens fine in a
+  browser -- because `requests` verified against the bundled `certifi` CA list
+  rather than the OS trust store the browser uses. The package now routes TLS
+  verification through the OS trust store (`truststore`, injected at import;
+  falls back to `certifi` if unavailable), so an internal CA trusted by the OS
+  (Windows Update / group policy) is honored. For a server whose certificate is
+  genuinely broken/expired, set `ConfluenceVerifySSL: false` in `config.yaml`
+  (or `CONFLUENCE_VERIFY_SSL=false`) to skip verification (INSECURE, last
+  resort); for an internal CA, add it to the OS trust store rather than
+  disabling verification. The OS-trust-store injection is process-global; set
+  `PW_DISABLE_OS_TRUSTSTORE=1` to fall back to `certifi` on a host whose OS
+  store is incomplete. The Doctor tab shows which backend is active.
+  (`picasso_workflow/__init__.py`,
+  `picasso_workflow/confluence.py`, `picasso_workflow/doctor_tab.py`,
+  `picasso_workflow/config_template.yaml`, `pyproject.toml`)
+
+### Changed
+- **The bundled placeholder `config_template.yaml` is now a fallback only.** It
+  is loaded solely when there is no bundled `config.yaml` AND neither a
+  site-wide nor a per-user `config.yaml` exists. Previously the template was
+  always the lowest merge layer, so its placeholder values (a blank
+  `Confluence.URL`, a `clusterXXX` login node, `"/local/path/to/template"`)
+  leaked into any key the real config happened to leave unset -- "spiking" the
+  effective configuration with example junk. The real bundled `config.yaml`
+  (the gitignored dev-checkout base config, which holds real values such as
+  `Templates`) is unaffected: it is still always loaded as the base layer when
+  present, with site/per-user configs merged on top. When only placeholder
+  defaults would apply, code-level defaults now supply anything a real config
+  omits -- the cluster-config panel reads `SlurmDefault` / `SlurmLoginNodes`
+  defensively (`CONFIG.get(...)`) so a config that omits them no longer crashes
+  GUI construction. (`picasso_workflow/__init__.py`, `picasso_workflow/gui.py`)
+
+### Fixed
+- **The workflow-template dropdown reloads on every pick.** It was wired to
+  `currentTextChanged`, which only fires when the selected text *changes*. So
+  after loading a template, then selecting a results folder (the dropdown still
+  shows that template), clicking the same template again to reload it was a
+  silent no-op. It is now wired to `textActivated`, which fires on every user
+  selection -- including re-picking the item already shown -- while still not
+  firing on programmatic repopulation (a live config reload restoring the
+  selection). (`picasso_workflow/gui.py`)
+- **Seeding the per-user `config.yaml` no longer clobbers group-wide settings
+  it should inherit.** When seeding from the template, a top-level block the
+  site-wide config sets was commented out *whole*; so a group-wide
+  `Confluence.URL` set site-wide could not be inherited without also forcing the
+  user to re-enter per-user fields. Commenting is now sub-key aware: only the
+  exact sub-keys the site config provides (e.g. `Confluence.URL`) are commented,
+  leaving per-user fields (`Space`, `Username`, `DefaultPage`) active and
+  editable. Blocks whose sub-keys don't line up with the template's placeholders
+  (e.g. `SlurmLoginNodes` keyed by real hostnames) are still commented whole, so
+  no placeholder leaks through. A `Username` field was added to the template's
+  `Confluence` block. (`picasso_workflow/__init__.py`,
+  `picasso_workflow/gui.py`, `picasso_workflow/config_template.yaml`)
+
 ## [0.8.19] - 2026-11-27
 
 ### Fixed
