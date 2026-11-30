@@ -10,6 +10,8 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+## [0.8.15] - 2026-11-27
+
 ### Added
 - **Cluster resource estimation (memory + #nodes + #GPUs), module-aware.** The
   wizard already suggested a memory floor; this generalises it. A new
