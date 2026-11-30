@@ -74,7 +74,6 @@ def test_aggregation_nodes_and_memory():
             "save_datasets_aggregated",
         ),
         channel_locs=[5_200_000, 5_200_000, 5_200_000],
-        n_datasets=1,
         n_channels=3,
         default_memory_gb=4,
     )
@@ -89,7 +88,6 @@ def test_node_cap_at_8():
         _single("load_dataset_localizations"),
         _single("load_datasets_to_aggregate"),
         channel_locs=[1] * 20,
-        n_datasets=4,
         n_channels=5,  # 20 single workflows
         default_memory_gb=4,
     )
@@ -163,7 +161,6 @@ def test_nodes_never_below_config_default():
         _single("load_dataset_localizations"),
         _single("load_datasets_to_aggregate"),
         channel_locs=[100],
-        n_datasets=1,
         n_channels=1,
         default_nodes=2,
     )
@@ -184,3 +181,34 @@ def test_render_map_command_does_not_crash():
         pixelsize=130.0,
     )
     assert est.memory_gb >= 8  # computed without raising
+
+
+def test_nodes_from_input_count_not_dataset_times_channel():
+    # 6 inputs (e.g. 2 datasets x 3 channels) -> 6 nodes, driven by the actual
+    # input count, not n_datasets * n_channels (which would double-count).
+    est = re_.estimate_resources(
+        _single("load_dataset_localizations"),
+        _single("load_datasets_to_aggregate"),
+        channel_locs=[1] * 6,
+        n_channels=3,
+    )
+    assert est.nodes == 6
+
+
+def test_is_aggregation_override_sizes_multiple_nodes():
+    # An aggregation run whose agg module list is empty (not yet built) must
+    # still be sized as aggregation when the caller says so.
+    est = re_.estimate_resources(
+        _single("load_dataset_localizations"),
+        [],  # empty agg modules
+        channel_locs=[5_000_000, 5_000_000, 5_000_000],
+        is_aggregation=True,
+        n_channels=3,
+    )
+    assert est.nodes == 3  # one per input, not 1
+    # and the aggregation memory term (all channels together) is applied
+    assert est.memory_gb >= 20
+
+
+def test_format_mem_gb_rounds_sub_gb_up():
+    assert re_.format_mem_gb(re_.parse_mem_gb("512MB")) == "1GB"

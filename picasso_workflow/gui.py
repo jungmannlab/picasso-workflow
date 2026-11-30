@@ -19272,23 +19272,13 @@ class Window(QtWidgets.QMainWindow):
                 if p
             ]
             n_channels = len(self.tree_data.get("channels") or []) or 1
-            n_datasets = len(self.tree_data.get("datasets") or []) or 1
             single_modules = self.single_workflow_modules
             agg_modules = self.aggregation_workflow_modules
         else:
             paths = [p for p in self._dataset_movie_paths() if p]
-            n_channels = n_datasets = 1
+            n_channels = 1
             single_modules = self.single_workflow_modules
             agg_modules = []
-
-        QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
-        try:
-            channel_locs = [mtw._count_locs(p) for p in paths]
-            fov_px = next(
-                (fov for fov in (mtw._fov_px(p) for p in paths) if fov), 0
-            )
-        finally:
-            QtWidgets.QApplication.restoreOverrideCursor()
 
         # pixelsize from the first module that carries a literal one (a $$map
         # tuple isn't a number -> skip, which just drops the render term).
@@ -19301,19 +19291,19 @@ class Window(QtWidgets.QMainWindow):
             except (TypeError, ValueError):
                 continue
 
-        sd = CONFIG.get("SlurmDefault", {})
-        est = re_.estimate_resources(
-            single_modules,
-            agg_modules,
-            channel_locs,
-            fov_px=fov_px,
-            pixelsize=pixelsize,
-            n_datasets=n_datasets,
-            n_channels=n_channels,
-            default_memory_gb=re_.parse_mem_gb(sd.get("memory", "4GB")),
-            default_nodes=sd.get("nodes", 1),
-            default_gpus=sd.get("gpus", 0),
-        )
+        QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
+        try:
+            est = mtw.estimate_resources_for_paths(
+                single_modules,
+                agg_modules,
+                paths,
+                is_aggregation=is_agg,
+                n_channels=n_channels,
+                pixelsize=pixelsize,
+                slurm_default=CONFIG.get("SlurmDefault", {}),
+            )
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
         self.cluster_memory_edit.setText(re_.format_mem_gb(est.memory_gb))
         self.cluster_nodes_spin.setValue(est.nodes)
         self.cluster_gpus_spin.setValue(est.gpus)

@@ -10,6 +10,21 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Fixed
+- **Resource estimator: accurate node count and an explicit aggregation flag.**
+  Follow-up to the 0.8.15 estimator. The node suggestion now comes from the
+  actual number of input files (one single-dataset workflow each) instead of
+  `n_datasets × n_channels`, which over-counted for multi-dataset reconstructs
+  (e.g. 2 datasets × 3 channels suggested 12 nodes, capped to 8, instead of 6).
+  An explicit `is_aggregation` flag means an aggregation run whose module list
+  isn't built yet is still sized across multiple nodes. `format_mem_gb` rounds
+  up so a sub-GB value never formats to `"0GB"`. The wizard and the Run-tab
+  "Suggest resources" button now share one `estimate_resources_for_paths` helper
+  (single pass over the input files), so their estimate wiring can't drift.
+  (`picasso_workflow/resource_estimation.py`,
+  `picasso_workflow/manual_to_workflow.py`, `picasso_workflow/gui.py`,
+  `picasso_workflow/wizard_manual_to_workflow.py`)
+
 ## [0.8.15] - 2026-11-27
 
 ### Added
