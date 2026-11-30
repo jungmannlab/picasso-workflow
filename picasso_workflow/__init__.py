@@ -147,57 +147,150 @@ def _load_yaml(path) -> dict:
         return yaml.safe_load(f) or {}
 
 
-def _comment_out_template_keys(text: str, keys) -> str:
-    """Comment out the top-level YAML blocks for ``keys`` in a config template.
+def _comment_out_template_keys(text: str, site) -> str:
+    """Comment out template blocks already set by the site-wide config.
 
-    Used when seeding the per-user ``config.yaml``: a top-level key already set
-    by the site-wide (all-users) config is commented out (with an
-    "uncomment to override" banner) so the freshly-seeded per-user file -- which
-    is deep-merged ON TOP of the site config -- does not silently clobber the
-    admin's value. A block is the key line plus its indented continuation (blank
-    lines preserved), up to the next top-level key.
+    Used when seeding the per-user ``config.yaml``: anything the site-wide
+    (all-users) config provides is commented out (with an "uncomment to
+    override" banner) so the freshly-seeded per-user file -- deep-merged ON TOP
+    of the site config -- does not silently clobber the admin's value.
+
+    ``site`` may be either:
+
+    * an iterable of top-level key names -- each such block is commented out
+      whole (header + indented body); or
+    * the parsed site-wide config mapping -- each top-level key it sets is
+      commented out whole, EXCEPT when the site value is a mapping that
+      overrides only *some* of that block's own sub-keys: then just those
+      sub-key lines are commented, leaving the header and the remaining
+      sub-keys active. This lets a group-wide ``Confluence.URL`` be inherited
+      from the site config while the per-user ``Space`` / ``Username`` stay
+      editable in the seeded file. (If the site value covers *all* of the
+      block's sub-keys, or none of them line up -- e.g. a ``SlurmLoginNodes``
+      keyed by real hostnames vs. the template's ``clusterXXX`` placeholder --
+      the whole block is commented, so no placeholder leaks through.)
+
+    A block (or sub-key) is its key line plus the indented continuation (blank
+    lines preserved), up to the next line at the same or lower indent.
     """
-    keyset = set(keys or ())
-    if not keyset:
+    if not site:
         return text
+    overrides = site if isinstance(site, dict) else {}
+    keyset = set(site)
+    banner = (
+        "# --- set by the site-wide (all-users) config; "
+        "uncomment to override ---"
+    )
     key_re = re.compile(r"^([A-Za-z_][\w-]*):")
+    sub_re = re.compile(r"^(\s+)([A-Za-z_][\w-]*):")
     lines = text.split("\n")
     out: list[str] = []
     i, n = 0, len(lines)
     while i < n:
         m = key_re.match(lines[i])
-        if m and m.group(1) in keyset:
-            out.append(
-                "# --- set by the site-wide (all-users) config; "
-                "uncomment to override ---"
-            )
-            out.append("# " + lines[i])
+        if not (m and m.group(1) in keyset):
+            out.append(lines[i])
             i += 1
-            while i < n:
-                ln = lines[i]
-                if ln.strip() == "":
-                    out.append(ln)  # preserve blank lines
-                elif ln[0].isspace():
-                    out.append("# " + ln)  # indented block body
-                else:
-                    break  # next top-level line ends the block
-                i += 1
             continue
-        out.append(lines[i])
-        i += 1
+        # Collect the whole block: header + indented/blank continuation.
+        j = i + 1
+        while j < n and (lines[j].strip() == "" or lines[j][:1].isspace()):
+            j += 1
+        block = lines[i:j]
+
+        # Decide whole-block vs. sub-key commenting.
+        site_val = overrides.get(m.group(1))
+        child_indent, child_keys = None, []
+        for bl in block[1:]:
+            sm = sub_re.match(bl)
+            if sm:
+                ind = len(sm.group(1))
+                if child_indent is None:
+                    child_indent = ind
+                if ind == child_indent:
+                    child_keys.append(sm.group(2))
+        overlap = (
+            set(site_val) & set(child_keys)
+            if isinstance(site_val, dict)
+            else set()
+        )
+        sub_mode = bool(overlap) and not set(child_keys).issubset(site_val)
+
+        if not sub_mode:
+            out.append(banner)
+            out.append("# " + block[0])
+            for bl in block[1:]:
+                out.append(bl if bl.strip() == "" else "# " + bl)
+            i = j
+            continue
+
+        # Sub-key mode: keep the header active, comment only the overridden
+        # sub-keys (and their deeper-indented continuation).
+        out.append(block[0])
+        banner_done = False
+        k = 1
+        while k < len(block):
+            sm = sub_re.match(block[k])
+            if (
+                sm
+                and len(sm.group(1)) == child_indent
+                and sm.group(2) in overlap
+            ):
+                if not banner_done:
+                    out.append(banner)
+                    banner_done = True
+                out.append("# " + block[k])
+                k += 1
+                while k < len(block):  # deeper-indented value continuation
+                    nb = block[k]
+                    if nb.strip() == "":
+                        out.append(nb)
+                    elif len(nb) - len(nb.lstrip()) > child_indent:
+                        out.append("# " + nb)
+                    else:
+                        break
+                    k += 1
+            else:
+                out.append(block[k])
+                k += 1
+        i = j
     return "\n".join(out)
 
 
 def _site_config_keys() -> set:
     """Top-level keys set by the site-wide config (empty if none/unreadable)."""
+    return set(_site_config_data())
+
+
+def _site_config_data() -> dict:
+    """Parsed site-wide config mapping (empty dict if none/unreadable).
+
+    Used when seeding the per-user config so :func:`_comment_out_template_keys`
+    can comment at sub-key granularity (e.g. a group-wide ``Confluence.URL``)
+    rather than whole top-level blocks.
+    """
     path = _site_config_path()
     if not path.exists():
-        return set()
+        return {}
     try:
         data = _load_yaml(path)
     except Exception:  # pragma: no cover - defensive against a bad file
-        return set()
-    return set(data) if isinstance(data, dict) else set()
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _bundled_config_path():
+    """Path to the bundled ``config.yaml`` (the dev-checkout base config)."""
+    return importlib.resources.files("picasso_workflow").joinpath(
+        "config.yaml"
+    )
+
+
+def _bundled_template_path():
+    """Path to the bundled ``config_template.yaml`` (placeholder fallback)."""
+    return importlib.resources.files("picasso_workflow").joinpath(
+        "config_template.yaml"
+    )
 
 
 def _load_layer(path):
@@ -297,27 +390,47 @@ def load_config():
     Configs are deep-merged in increasing priority order so that
     higher-priority files only need to specify the keys they override:
 
-      1. Bundled package default (config.yaml / config_template.yaml)
+      1. Bundled package default. config.yaml (the dev-checkout base config,
+         real values) is always loaded as the base layer when present.
+         config_template.yaml (placeholder/example values) is a FALLBACK ONLY:
+         used solely when there is no config.yaml AND neither (2) nor (3)
+         exists, so its placeholders can't leak into keys a real config leaves
+         unset.
       2. Site-wide admin config  (C:\\ProgramData\\picasso_workflow\\config.yaml
                                   or /etc/picasso_workflow/config.yaml)
       3. Per-user config         (~/.config/picasso_workflow/config.yaml)
     """
     sources = []  # (layer, path, loaded) for the Doctor tab
-    # 1. Package default. config.yaml is gitignored and not shipped in a
-    # wheel, so it is normally absent -- fall back to the bundled
-    # config_template.yaml so defaults like "Templates" exist. A malformed
-    # bundled file falls back too (rather than crashing import).
-    pkg_config = importlib.resources.files("picasso_workflow").joinpath(
-        "config.yaml"
-    )
-    config = _load_layer(pkg_config)
-    if config is not None:
+
+    # Resolve the two "real" layers up front: the bundled default is only a
+    # fallback and whether to load it depends on these existing.
+    site_config = _site_config_path()
+    site_data = _load_layer(site_config) if site_config.exists() else None
+    user_config = _user_config_dir() / "config.yaml"
+    user_data = _load_layer(user_config) if user_config.exists() else None
+
+    # 1. Bundled package default. Two distinct files play this role:
+    #   * config.yaml -- the conventional dev-checkout base config (gitignored,
+    #     NOT shipped in a wheel, holds REAL values: Templates, paths, ...).
+    #     When present it is ALWAYS loaded as the base layer; site/per-user
+    #     configs deep-merge on top.
+    #   * config_template.yaml -- a placeholder/example fallback (a blank
+    #     Confluence URL, a "clusterXXX" login node, ...). Merging it UNDER a
+    #     real config would let those examples leak into any key the real
+    #     config leaves unset, so it is loaded ONLY when there is no config.yaml
+    #     AND no site-wide/per-user config -- i.e. as the sole get-started
+    #     configuration. When a real config is present, code-level .get(...)
+    #     defaults supply anything it omits.
+    # A malformed bundled file degrades to {} rather than crashing import.
+    config = {}
+    pkg_config = _bundled_config_path()
+    config_data = _load_layer(pkg_config)
+    if config_data is not None:
         logger.info(f"Loaded bundled config.yaml from: {pkg_config}")
+        config = config_data
         sources.append(("bundled", str(pkg_config), True))
-    else:
-        template = importlib.resources.files("picasso_workflow").joinpath(
-            "config_template.yaml"
-        )
+    elif site_data is None and user_data is None:
+        template = _bundled_template_path()
         config = _load_layer(template)
         if config is not None:
             logger.info(
@@ -328,10 +441,20 @@ def load_config():
             logger.warning("No usable bundled config.yaml / template.")
             config = {}
             sources.append(("bundled", "<package resource>", False))
+    else:
+        logger.info(
+            "Skipping bundled config_template.yaml: a site-wide or per-user "
+            "config.yaml is present (the template is a fallback only)."
+        )
+        sources.append(
+            (
+                "bundled-template",
+                "<skipped: site/per-user config present>",
+                False,
+            )
+        )
 
     # 2. Site-wide admin config (optional). A typo in it is skipped, not fatal.
-    site_config = _site_config_path()
-    site_data = _load_layer(site_config) if site_config.exists() else None
     if site_data is not None:
         logger.info(f"Loaded site-wide config.yaml from: {site_config}")
         config = _deep_merge(config, site_data)
@@ -342,8 +465,6 @@ def load_config():
 
     # 3. Per-user config (optional). This is the file the GUI's onboarding
     # dialog creates/edits, so a user typo must degrade gracefully, not crash.
-    user_config = _user_config_dir() / "config.yaml"
-    user_data = _load_layer(user_config) if user_config.exists() else None
     if user_data is not None:
         logger.info(f"Loaded per-user config.yaml from: {user_config}")
         config = _deep_merge(config, user_data)

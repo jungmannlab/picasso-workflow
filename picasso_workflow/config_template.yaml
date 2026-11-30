@@ -16,6 +16,7 @@ Confluence: # operational target
   URL: ""
   Space: "~user"
   DefaultPage: ""
+  Username: ""
 # The cluster admin console (shared-mount Apptainer images, SLURM queue, test
 # runs) is HIDDEN from the main GUI by default -- it is cluster-admin tooling,
 # not for every user. Set enabled: true in your site/user config.yaml to show

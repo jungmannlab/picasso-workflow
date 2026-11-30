@@ -78,6 +78,85 @@ def test_still_valid_yaml_after_commenting():
     assert data["Drivepaths"] == {"machine": "/path"}
 
 
+CONFLUENCE_TMPL = """\
+Confluence: # operational target
+  URL: ""
+  Space: "~user"
+  DefaultPage: ""
+  Username: ""
+Drivepaths:
+  machine: /path
+"""
+
+
+def test_subkey_mode_comments_only_site_subkeys():
+    # Passing the parsed site mapping (not just keys): the site sets only the
+    # group-wide Confluence.URL, so just that line is commented -- the header
+    # and the per-user Space/Username stay active.
+    import yaml
+
+    out = pw._comment_out_template_keys(
+        CONFLUENCE_TMPL, {"Confluence": {"URL": "https://group"}}
+    )
+    lines = out.split("\n")
+    assert "Confluence: # operational target" in lines  # header stays active
+    assert '#   URL: ""' in lines
+    assert '  Space: "~user"' in lines  # per-user: still active
+    assert '  Username: ""' in lines
+    assert any("uncomment to override" in ln for ln in lines)
+    # Drivepaths untouched; URL dropped from the parsed Confluence mapping.
+    data = yaml.safe_load(out)
+    assert "URL" not in data["Confluence"]
+    assert data["Confluence"]["Space"] == "~user"
+    assert data["Drivepaths"] == {"machine": "/path"}
+
+
+def test_subkey_mode_all_subkeys_comments_whole_block():
+    # When the site overrides every sub-key, comment the whole block (leaving
+    # the header active would parse to a null Confluence that clobbers site).
+    import yaml
+
+    out = pw._comment_out_template_keys(
+        CONFLUENCE_TMPL,
+        {
+            "Confluence": {
+                "URL": "u",
+                "Space": "s",
+                "DefaultPage": "d",
+                "Username": "n",
+            }
+        },
+    )
+    assert "# Confluence: # operational target" in out.split("\n")
+    assert "Confluence" not in (yaml.safe_load(out) or {})
+
+
+def test_mapping_mode_non_overlapping_subkeys_comments_whole_block():
+    # Real hostnames vs. the template's "clusterXXX" placeholder don't line up,
+    # so the whole block is commented -- the placeholder must not leak through.
+    tmpl = "SlurmLoginNodes:\n  clusterXXX: cluster001\n"
+    out = pw._comment_out_template_keys(
+        tmpl, {"SlurmLoginNodes": {"cluster001": "hpcl8001"}}
+    )
+    lines = out.split("\n")
+    assert "# SlurmLoginNodes:" in lines
+    assert "#   clusterXXX: cluster001" in lines
+
+
+def test_site_config_data_reads_mapping(monkeypatch, tmp_path):
+    import yaml
+
+    site = tmp_path / "config.yaml"
+    site.write_text(yaml.safe_dump({"Confluence": {"URL": "u"}}))
+    monkeypatch.setattr(pw, "_site_config_path", lambda: site)
+    assert pw._site_config_data() == {"Confluence": {"URL": "u"}}
+
+
+def test_site_config_data_absent(monkeypatch, tmp_path):
+    monkeypatch.setattr(pw, "_site_config_path", lambda: tmp_path / "no.yaml")
+    assert pw._site_config_data() == {}
+
+
 def test_site_config_keys_absent(monkeypatch, tmp_path):
     missing = tmp_path / "nope" / "config.yaml"
     monkeypatch.setattr(pw, "_site_config_path", lambda: missing)
