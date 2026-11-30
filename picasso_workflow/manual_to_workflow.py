@@ -298,6 +298,69 @@ def _fov_px(hdf5_path):
     return 0
 
 
+def estimate_resources_for_paths(
+    single_modules,
+    agg_modules,
+    loc_paths,
+    *,
+    is_aggregation,
+    n_channels,
+    pixelsize=None,
+    slurm_default=None,
+):
+    """Estimate a SLURM request from a workflow's input localization files.
+
+    Reads each file's localization count and FOV once (metadata only), then
+    delegates to :func:`resource_estimation.estimate_resources` with the config
+    defaults. Shared by the wizard and the Run-tab "Suggest resources" button so
+    their estimate wiring can't drift.
+
+    Parameters
+    ----------
+    single_modules, agg_modules : list of (str, dict)
+        The workflow's module lists.
+    loc_paths : list of str
+        One localization ``.hdf5`` per input (dataset*channel).
+    is_aggregation : bool
+        Whether this is an aggregation run (the module list may be empty while
+        the run is still an aggregation).
+    n_channels : int
+        Channel count, for the explanatory notes.
+    pixelsize : float, optional
+        Camera pixel size in nm, for the render term.
+    slurm_default : dict, optional
+        The ``SlurmDefault`` config block (``memory`` / ``nodes`` / ``gpus``);
+        the suggestion never drops below these.
+
+    Returns
+    -------
+    resource_estimation.ResourceEstimate
+    """
+    from picasso_workflow import resource_estimation
+
+    sd = slurm_default or {}
+    channel_locs = []
+    fov_px = 0
+    for path in loc_paths:
+        channel_locs.append(_count_locs(path))
+        if not fov_px:
+            fov_px = _fov_px(path)
+    return resource_estimation.estimate_resources(
+        single_modules,
+        agg_modules,
+        channel_locs,
+        fov_px=fov_px,
+        pixelsize=pixelsize,
+        is_aggregation=is_aggregation,
+        n_channels=n_channels,
+        default_memory_gb=resource_estimation.parse_mem_gb(
+            sd.get("memory", "4GB")
+        ),
+        default_nodes=sd.get("nodes", 1),
+        default_gpus=sd.get("gpus", 0),
+    )
+
+
 def _report(progress, message, fraction):
     """Invoke an optional progress callback ``progress(message, fraction)``.
 
@@ -1961,41 +2024,27 @@ def reconstruct_workflow(
 
     # Estimate the SLURM request (memory / nodes / GPU) from the workflow's
     # modules + the input localization counts -- see resource_estimation.
-    from picasso_workflow import CONFIG, resource_estimation
+    from picasso_workflow import CONFIG
 
-    channel_locs = [_count_locs(c.base_hdf5 or c.deepest_hdf5) for c in chains]
-    fov_px = next(
-        (
-            fov
-            for fov in (_fov_px(c.base_hdf5 or c.deepest_hdf5) for c in chains)
-            if fov
-        ),
-        0,
-    )
     sd = CONFIG.get("SlurmDefault", {}) if isinstance(CONFIG, dict) else {}
-    est = resource_estimation.estimate_resources(
+    loc_paths = [c.base_hdf5 or c.deepest_hdf5 for c in chains]
+    est = estimate_resources_for_paths(
         single_modules,
         agg_modules,
-        channel_locs,
-        fov_px=fov_px,
-        pixelsize=pixelsize,
-        n_datasets=len(tree_data.get("datasets") or []) or 1,
+        loc_paths,
+        is_aggregation=bool(agg_modules),
         n_channels=len(chains),
-        default_memory_gb=resource_estimation.parse_mem_gb(
-            sd.get("memory", "4GB")
-        ),
-        default_nodes=sd.get("nodes", 1),
-        default_gpus=sd.get("gpus", 0),
+        pixelsize=pixelsize,
+        slurm_default=sd,
     )
     recommended_ram_gb = est.memory_gb
     recommended_nodes = est.nodes
     recommended_gpus = est.gpus
-    if any(channel_locs):
-        errors.append(
-            "info: suggested cluster request (prefilled in the Run tab, "
-            f"raise if needed): ~{est.memory_gb} GB RAM, {est.nodes} node(s), "
-            f"{est.gpus} GPU(s). " + " ".join(est.notes)
-        )
+    errors.append(
+        "info: suggested cluster request (prefilled in the Run tab, raise if "
+        f"needed): ~{est.memory_gb} GB RAM, {est.nodes} node(s), "
+        f"{est.gpus} GPU(s). " + " ".join(est.notes)
+    )
 
     _report(progress, "Done.", 1.0)
     return ReconstructionResult(

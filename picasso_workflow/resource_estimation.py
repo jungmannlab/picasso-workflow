@@ -59,8 +59,11 @@ class ResourceEstimate:
 
 
 def parse_mem_gb(mem):
-    """Parse a SLURM memory string (``"50GB"``, ``"512MB"``, ``"50G"``, ``50``)
-    to GB as a float. Returns 0.0 if it can't be parsed."""
+    """Parse a SLURM memory value to GB as a float.
+
+    Accepts ``"50GB"`` / ``"512MB"`` / ``"50G"`` / ``50`` etc.; returns ``0.0``
+    when it can't be parsed.
+    """
     if mem is None:
         return 0.0
     if isinstance(mem, (int, float)):
@@ -82,12 +85,18 @@ def parse_mem_gb(mem):
 
 
 def format_mem_gb(gb):
-    """Format GB as a SLURM memory string (``16`` -> ``"16GB"``)."""
-    return f"{int(gb)}GB"
+    """Format GB as a SLURM memory string (``16`` -> ``"16GB"``).
+
+    Rounds up so a sub-GB value never formats to ``"0GB"`` (a zero request).
+    """
+    return f"{int(math.ceil(gb))}GB"
 
 
 def _names(modules):
-    """Module names from a list of ``(name, params)`` tuples (or bare names)."""
+    """Return module names from a list of ``(name, params)`` tuples.
+
+    Bare-string entries are passed through.
+    """
     out = []
     for m in modules or []:
         if isinstance(m, (list, tuple)) and m:
@@ -154,7 +163,7 @@ def estimate_resources(
     *,
     fov_px=None,
     pixelsize=None,
-    n_datasets=1,
+    is_aggregation=None,
     n_channels=None,
     default_memory_gb=4.0,
     default_nodes=1,
@@ -165,17 +174,22 @@ def estimate_resources(
     Parameters
     ----------
     single_modules, agg_modules : list of (str, dict)
-        The single-dataset and aggregation module lists (``agg_modules`` empty
-        for a single-dataset workflow).
+        The single-dataset and aggregation module lists.
     channel_locs : list of int
-        Localization count per channel (0 for unknown). Memory is sized on the
-        largest channel (single stage) and the sum (aggregation node).
+        One entry per input (dataset*channel) -- its localization count, or 0
+        when unknown. Memory is sized on the largest input (single stage) and
+        the sum (aggregation node); the length is the number of single-dataset
+        workflows, hence the node count.
     fov_px : int, optional
         Camera field of view in pixels (width * height), for the render term.
     pixelsize : float, optional
         Camera pixel size in nm, for the render oversampling.
-    n_datasets, n_channels : int
-        Used for the node count (one node per dataset * channel, capped).
+    is_aggregation : bool, optional
+        Whether this is an aggregation run. Defaults to ``bool(agg_modules)``,
+        but callers that know the workflow type should pass it explicitly (the
+        module list may be empty while the run is still an aggregation).
+    n_channels : int, optional
+        Channel count, for the explanatory notes only.
     default_memory_gb, default_nodes, default_gpus : numbers
         Current config defaults; the suggestion never drops below them.
 
@@ -186,7 +200,10 @@ def estimate_resources(
     single_names = _names(single_modules)
     channel_locs = [int(n or 0) for n in (channel_locs or [])]
     n_channels = n_channels if n_channels is not None else len(channel_locs)
-    is_aggregation = bool(agg_modules)
+    if is_aggregation is None:
+        is_aggregation = bool(agg_modules)
+    # One single-dataset workflow per input file -> the node count.
+    n_single = max(1, len(channel_locs))
     notes = []
 
     # --- memory ---------------------------------------------------------- #
@@ -226,9 +243,8 @@ def estimate_resources(
 
     # --- nodes ----------------------------------------------------------- #
     if is_aggregation:
-        n_single = max(1, int(n_datasets) * max(1, int(n_channels)))
         raw_nodes = min(_NODE_CAP, n_single)
-        reason = f"one per dataset*channel ({n_single} total"
+        reason = f"one per input dataset*channel ({n_single} total"
         reason += f", capped at {_NODE_CAP})" if n_single > _NODE_CAP else ")"
     else:
         raw_nodes = 1
