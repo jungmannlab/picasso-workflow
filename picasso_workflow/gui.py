@@ -19261,7 +19261,9 @@ class Window(QtWidgets.QMainWindow):
         from picasso_workflow import manual_to_workflow as mtw
         from picasso_workflow import resource_estimation as re_
 
-        is_agg = self.workflow_type.currentIndex() == 1
+        # Single Workflow is index 0; Aggregation (1) and Investigation (2) are
+        # both tree-based (datasets * channels) -> treat anything but 0 as such.
+        is_agg = self.workflow_type.currentIndex() != 0
         if is_agg:
             paths = [
                 p

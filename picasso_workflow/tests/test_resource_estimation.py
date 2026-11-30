@@ -154,3 +154,33 @@ def test_render_oversampling_adds_memory():
     )
     assert fine.memory_gb > plain.memory_gb
     assert any("render" in n.lower() for n in fine.notes)
+
+
+def test_nodes_never_below_config_default():
+    # aggregation with a single dataset*channel -> raw 1, but the config
+    # default of 2 nodes must floor it (contract: never below the default).
+    est = re_.estimate_resources(
+        _single("load_dataset_localizations"),
+        _single("load_datasets_to_aggregate"),
+        channel_locs=[100],
+        n_datasets=1,
+        n_channels=1,
+        default_nodes=2,
+    )
+    assert est.nodes == 2
+
+
+def test_render_map_command_does_not_crash():
+    # a per-channel ("$$map", col, default) tuple for fullfov_pixelsize must be
+    # skipped, not float()-ed into a TypeError.
+    est = re_.estimate_resources(
+        [
+            ("load_dataset_localizations", {}),
+            ("render", {"fullfov_pixelsize": ("$$map", "ffp", None)}),
+        ],
+        [],
+        channel_locs=[1_000_000],
+        fov_px=2048 * 2048,
+        pixelsize=130.0,
+    )
+    assert est.memory_gb >= 8  # computed without raising

@@ -75,6 +75,7 @@ def test_suggest_resources_requests_gpu_when_localizing(window, monkeypatch):
     monkeypatch.setattr(mtw, "_count_locs", lambda p: 0)  # movies -> no count
     monkeypatch.setattr(mtw, "_fov_px", lambda p: 0)
     monkeypatch.setitem(gui.CONFIG["SlurmDefault"], "gpus", 0)
+    monkeypatch.setitem(gui.CONFIG["SlurmDefault"], "nodes", 1)
     monkeypatch.setattr(
         window, "_dataset_movie_paths", lambda: ["mov.ome.tif"]
     )

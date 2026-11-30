@@ -126,9 +126,13 @@ def _render_bytes(single_modules, fov_px, pixelsize):
         ):
             continue
         params = m[1] if len(m) > 1 and isinstance(m[1], dict) else {}
-        ffp = params.get("fullfov_pixelsize")
-        if ffp and float(ffp) > 0:
-            oversampling = max(oversampling, float(pixelsize) / float(ffp))
+        try:
+            ffp = float(params.get("fullfov_pixelsize"))
+        except (TypeError, ValueError):
+            # e.g. a per-channel ("$$map", col, default) tuple -> skip.
+            continue
+        if ffp > 0:
+            oversampling = max(oversampling, float(pixelsize) / ffp)
     if oversampling <= 1.0:
         return 0, 1.0
     render_bytes = int(fov_px * oversampling**2 * 4 * _RENDER_COPIES)
@@ -223,20 +227,25 @@ def estimate_resources(
     # --- nodes ----------------------------------------------------------- #
     if is_aggregation:
         n_single = max(1, int(n_datasets) * max(1, int(n_channels)))
-        nodes = max(1, min(_NODE_CAP, n_single))
-        note = f"{nodes} node(s): one per dataset*channel ({n_single} total"
-        if n_single > _NODE_CAP:
-            note += f", capped at {_NODE_CAP}"
-        notes.append(note + ") so channels run in parallel.")
+        raw_nodes = min(_NODE_CAP, n_single)
+        reason = f"one per dataset*channel ({n_single} total"
+        reason += f", capped at {_NODE_CAP})" if n_single > _NODE_CAP else ")"
     else:
-        nodes = 1
-        notes.append("Single-dataset workflow: 1 node.")
+        raw_nodes = 1
+        reason = "single-dataset workflow"
+    # Never below the config default.
+    nodes = max(raw_nodes, int(default_nodes))
+    note = f"{nodes} node(s): {reason}"
+    if nodes > raw_nodes:
+        note += "; kept at the config default"
+    notes.append(note + ".")
 
     # --- gpus ------------------------------------------------------------ #
     has_localize = any(n in _GPU_MODULES for n in single_names)
-    gpus = 1 if has_localize else int(default_gpus)
+    # Bump to 1 GPU when re-localizing, but never below the config default.
+    gpus = max(int(default_gpus), 1 if has_localize else 0)
     if has_localize:
-        notes.append("1 GPU requested for re-localization (GPU fitting).")
+        notes.append("GPU requested for re-localization (GPU fitting).")
 
     return ResourceEstimate(
         memory_gb=memory_gb, nodes=nodes, gpus=gpus, notes=notes
