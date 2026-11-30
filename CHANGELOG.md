@@ -10,6 +10,8 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+## [0.8.19] - 2026-11-27
+
 ### Fixed
 - **The GUI fits small / remote-desktop screens.** The tab contents (Workflow
   Config, Documentation Config, Run → cluster/local, Results) are now wrapped in
