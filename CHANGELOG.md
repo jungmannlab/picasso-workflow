@@ -10,6 +10,8 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+## [0.8.16] - 2026-11-27
+
 ### Fixed
 - **Resource estimator: accurate node count and an explicit aggregation flag.**
   Follow-up to the 0.8.15 estimator. The node suggestion now comes from the
