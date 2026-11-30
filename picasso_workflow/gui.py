@@ -10008,25 +10008,24 @@ class GettingStartedDialog(QtWidgets.QDialog):
     @staticmethod
     def open_user_config(parent=None):
         """Seed the per-user config from the bundled template, then open it."""
-        import importlib.resources
-
         cfg = GettingStartedDialog.user_config_path()
         try:
             cfg.parent.mkdir(parents=True, exist_ok=True)
             if not cfg.exists():
                 from picasso_workflow import (
+                    _bundled_template_path,
                     _comment_out_template_keys,
-                    _site_config_keys,
+                    _site_config_data,
                 )
 
-                tmpl = importlib.resources.files("picasso_workflow").joinpath(
-                    "config_template.yaml"
-                )
-                text = tmpl.read_text(encoding="utf-8")
+                text = _bundled_template_path().read_text(encoding="utf-8")
                 # Anything the site-wide (all-users) config already sets is
                 # commented out here, so the per-user file -- merged on top --
-                # doesn't silently override the admin's settings.
-                text = _comment_out_template_keys(text, _site_config_keys())
+                # doesn't silently override the admin's settings. Passing the
+                # parsed site data (not just its keys) lets a group-wide
+                # sub-key (e.g. Confluence.URL) be commented while per-user
+                # sub-keys (Space / Username) stay editable.
+                text = _comment_out_template_keys(text, _site_config_data())
                 cfg.write_text(text, encoding="utf-8")
             QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(cfg)))
         except Exception as e:
@@ -10690,9 +10689,14 @@ class Window(QtWidgets.QMainWindow):
         for template in (CONFIG.get("Templates") or {}).keys():
             workflow_template_combo.addItem(template)
         workflow_template_combo.setEditable(False)
-        workflow_template_combo.currentTextChanged.connect(
-            self.on_template_changed
-        )
+        # textActivated (not currentTextChanged): fire on every user pick --
+        # including re-selecting the item already shown. currentTextChanged
+        # only fires when the text changes, so after loading a template, then
+        # a results folder (combo still shows that template), clicking the
+        # same template again to reload it was a silent no-op. textActivated
+        # also never fires on programmatic repopulation (_refresh_template_combo
+        # restoring the selection), so refreshes don't auto-load a template.
+        workflow_template_combo.textActivated.connect(self.on_template_changed)
         workflow_template_combo.setToolTip("Load a template workflow")
         layout.addWidget(workflow_template_combo, 0, 0)
         # kept as an attribute so it can be repopulated after a live config
@@ -10917,7 +10921,7 @@ class Window(QtWidgets.QMainWindow):
             QtWidgets.QLabel("Cluster Host:"), 0, 0
         )
         self.cluster_host_combo = QtWidgets.QComboBox()
-        for host in CONFIG["SlurmLoginNodes"].keys():
+        for host in CONFIG.get("SlurmLoginNodes", {}).keys():
             self.cluster_host_combo.addItem(host)
         self.cluster_host_combo.setEditable(True)
         cluster_config_layout.addWidget(self.cluster_host_combo, 0, 1, 1, 5)
@@ -10928,7 +10932,7 @@ class Window(QtWidgets.QMainWindow):
         self.cluster_nodes_spin.setMinimum(1)
         self.cluster_nodes_spin.setMaximum(1000)
         self.cluster_nodes_spin.setValue(
-            CONFIG["SlurmDefault"].get("nodes", 1)
+            CONFIG.get("SlurmDefault", {}).get("nodes", 1)
         )
         cluster_config_layout.addWidget(self.cluster_nodes_spin, 1, 1)
 
@@ -10937,7 +10941,7 @@ class Window(QtWidgets.QMainWindow):
         self.cluster_cores_spin.setMinimum(1)
         self.cluster_cores_spin.setMaximum(256)
         self.cluster_cores_spin.setValue(
-            CONFIG["SlurmDefault"].get("cores", 1)
+            CONFIG.get("SlurmDefault", {}).get("cores", 1)
         )
         cluster_config_layout.addWidget(self.cluster_cores_spin, 1, 3)
 
@@ -10945,7 +10949,9 @@ class Window(QtWidgets.QMainWindow):
         self.cluster_gpus_spin = QtWidgets.QSpinBox()
         self.cluster_gpus_spin.setMinimum(0)
         self.cluster_gpus_spin.setMaximum(64)
-        self.cluster_gpus_spin.setValue(CONFIG["SlurmDefault"].get("gpus", 0))
+        self.cluster_gpus_spin.setValue(
+            CONFIG.get("SlurmDefault", {}).get("gpus", 0)
+        )
         self.cluster_gpus_spin.setToolTip(
             "Number of GPUs to request per node via SLURM "
             "(adds '#SBATCH --gres=gpu:N'). 0 = no GPU."
@@ -11049,7 +11055,7 @@ class Window(QtWidgets.QMainWindow):
         self.cluster_memory_edit = QtWidgets.QLineEdit()
         self.cluster_memory_edit.setPlaceholderText("e.g., 4GB")
         self.cluster_memory_edit.setText(
-            CONFIG["SlurmDefault"].get("memory", "4GB")
+            CONFIG.get("SlurmDefault", {}).get("memory", "4GB")
         )
         cluster_config_layout.addWidget(self.cluster_memory_edit, 2, 3)
 
@@ -11058,7 +11064,7 @@ class Window(QtWidgets.QMainWindow):
         self.cluster_timeout_edit = QtWidgets.QLineEdit()
         self.cluster_timeout_edit.setPlaceholderText("e.g., 24:00:00")
         self.cluster_timeout_edit.setText(
-            CONFIG["SlurmDefault"].get("timeout", "24:00:00")
+            CONFIG.get("SlurmDefault", {}).get("timeout", "24:00:00")
         )
         cluster_config_layout.addWidget(self.cluster_timeout_edit, 2, 5)
 
@@ -11138,7 +11144,7 @@ class Window(QtWidgets.QMainWindow):
         defaulttext = CONFIG.get("LoginNodeUserNames", "$USER")
         if isinstance(defaulttext, dict):
             defaulttext = defaulttext.get(
-                list(CONFIG["SlurmLoginNodes"].keys())[0], "$USER"
+                (list(CONFIG.get("SlurmLoginNodes", {})) or [""])[0], "$USER"
             )
         self.cluster_username_edit.setText(defaulttext)
         # self.cluster_username_edit.setMaximumWidth(100)
@@ -17866,7 +17872,7 @@ class Window(QtWidgets.QMainWindow):
             and getattr(self, "_slurm_comm_host", None) == host_cluster
         ):
             return self.slurm_communicator
-        login_node = CONFIG["SlurmLoginNodes"][host_cluster]
+        login_node = CONFIG.get("SlurmLoginNodes", {})[host_cluster]
         if self.cluster_username_edit.text().strip() == "$USER":
             username = getpass.getuser()
         else:
@@ -18979,7 +18985,9 @@ class Window(QtWidgets.QMainWindow):
 
     def assemble_slurm_scripts(self):
         host_cluster = str(self.cluster_host_combo.currentText())  # "hpcl8XXX"
-        login_node = CONFIG["SlurmLoginNodes"][host_cluster]  # "hpcl8001"
+        login_node = CONFIG.get("SlurmLoginNodes", {})[
+            host_cluster
+        ]  # hpcl8001
         # print(f"'{host_cluster}', '{login_node}'")
 
         results_folder_local = self.results_folder_display.text()
@@ -19043,7 +19051,7 @@ class Window(QtWidgets.QMainWindow):
                     "Submission aborted.",
                 )
                 return None, None
-            login_node = CONFIG["SlurmLoginNodes"][host_cluster]
+            login_node = CONFIG.get("SlurmLoginNodes", {})[host_cluster]
             self.slurm_communicator = self._ensure_slurm_communicator(
                 host_cluster
             )
