@@ -494,6 +494,52 @@ def resolve_confluence_credentials(profile="Confluence", config=None):
     return creds
 
 
+def resolve_confluence_verify_ssl(config=None):
+    """Resolve the TLS-verification setting for Confluence connections.
+
+    Returns ``True`` -- verify the server certificate (by default against the
+    OS trust store; see :func:`picasso_workflow._inject_os_trust_store`), the
+    secure default -- or ``False`` to skip verification entirely (INSECURE; a
+    last resort for a server whose certificate is genuinely broken or expired).
+
+    Read from the top-level ``ConfluenceVerifySSL`` config key, overridable by
+    the ``CONFLUENCE_VERIFY_SSL`` environment variable (env wins). Booleans and
+    numbers coerce directly (``0`` -> ``False``); the strings ``true/1/yes/on``
+    and ``false/0/no/off`` (case-insensitive) coerce to bool. Any other value
+    -- blank, a typo, a stray path -- falls back to the secure default
+    ``True`` rather than being misinterpreted. (A non-OS internal CA is better
+    added to the OS trust store, which the default verification then honors,
+    than carried as a bundle path here.)
+
+    Parameters
+    ----------
+    config : dict, optional
+        The merged configuration. Defaults to the package-wide ``CONFIG``.
+
+    Returns
+    -------
+    bool
+    """
+    env = os.environ.get("CONFLUENCE_VERIFY_SSL")
+    if env is not None:
+        val = _strip_surrounding_quotes(env)
+    else:
+        if config is None:
+            from picasso_workflow import CONFIG as config
+        val = (config or {}).get("ConfluenceVerifySSL", True)
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return bool(val)
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("false", "0", "no", "off"):
+            return False
+        if low in ("true", "1", "yes", "on"):
+            return True
+    return True  # secure default for a blank/unrecognized value
+
+
 class ConfluenceReporter(AbstractModuleCollection):
     """Upload reports of automated picasso evaluations to Confluence.
 
@@ -5625,6 +5671,7 @@ class ConfluenceInterface:
         username=None,
         token=None,
         parent_page_id=None,
+        verify_ssl=None,
     ):
         """ """
         if token is None:
@@ -5637,6 +5684,14 @@ class ConfluenceInterface:
         else:
             self.username = None
         self.space_key = space_key
+        # TLS verification: True (default/secure), False (INSECURE), or a
+        # CA-bundle path. None -> resolve from config (ConfluenceVerifySSL /
+        # CONFLUENCE_VERIFY_SSL), so every construction site shares one setting.
+        self.verify_ssl = (
+            resolve_confluence_verify_ssl()
+            if verify_ssl is None
+            else verify_ssl
+        )
 
         logger.debug(f"confluence_url: {self.base_url}")
         logger.debug(f"confluence_space: {self.space_key}")
@@ -5684,14 +5739,28 @@ class ConfluenceInterface:
         """Connect to confluence (cloud or server) by authentification depending
         on the settings stored at initialization.
         """
+        if self.verify_ssl is False:
+            # loguru uses {}-style formatting; base_url is not secret (the
+            # token never is logged).
+            logger.warning(
+                "Confluence TLS certificate verification is DISABLED for "
+                "{} -- connections are NOT secure. Prefer adding the server's "
+                "CA to the OS trust store over disabling verification.",
+                self.base_url,
+            )
         if self.username is not None:
             self.confluence = con(
                 url=self.base_url,
                 username=self.username,
                 password=self.bearer_token,
+                verify_ssl=self.verify_ssl,
             )
         else:
-            self.confluence = con(url=self.base_url, token=self.bearer_token)
+            self.confluence = con(
+                url=self.base_url,
+                token=self.bearer_token,
+                verify_ssl=self.verify_ssl,
+            )
 
     def get_bearer_token(self):
         """Return the operational Confluence token from the environment.

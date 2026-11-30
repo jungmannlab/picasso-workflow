@@ -769,6 +769,20 @@ class DoctorTab(QtWidgets.QWidget):
         else:
             parts.append("<i>no config sources recorded</i>")
 
+        # TLS verification backend -- relevant when a Confluence "Test
+        # connection" fails with a certificate error. "OS trust store" means
+        # verification matches the browser's trust (via truststore); "certifi"
+        # is the bundled CA list, which can lag an institute/internal CA.
+        ts = diag.get("truststore") or {}
+        backend = (
+            "OS trust store (truststore)"
+            if ts.get("active")
+            else "certifi bundle"
+        )
+        parts.append("<table>")
+        parts.append(self._row("TLS verification", backend))
+        parts.append("</table>")
+
         parts.append("<h3>.env</h3><table>")
 
         def _keys_row(keys):
