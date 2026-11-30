@@ -23,6 +23,13 @@ Confluence: # operational target
 # `picasso-workflow-admin-gui` command always works regardless of this flag.
 AdminConsole:
   enabled: false
+# Show the in-app "update available / Update now" banner (the passive startup
+# release check). For an all-users install, a non-admin user can't apply an
+# in-place update anyway, so set this false in the site-wide config
+# (C:\ProgramData\picasso_workflow\config.yaml) to hide the prompt from regular
+# users; an admin can re-enable it in their per-user config.yaml. The Help >
+# "Check for updates" menu action is unaffected either way.
+ShowUpdateBanner: true
 SlurmDefault:
   nodes: 2
   cores: 12

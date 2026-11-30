@@ -13385,14 +13385,22 @@ class Window(QtWidgets.QMainWindow):
     def _start_update_check(self):
         """Kick off the GitHub release check on a background thread.
 
-        Skipped in headless/test runs (``QT_QPA_PLATFORM=offscreen``) and when
-        the user opts out via ``PICASSO_WORKFLOW_NO_UPDATE_CHECK`` -- a network
-        thread spun up during construction would otherwise be torn down while
-        still blocked on the socket (QThread "destroyed while running" abort).
+        Skipped in headless/test runs (``QT_QPA_PLATFORM=offscreen``), when the
+        user opts out via ``PICASSO_WORKFLOW_NO_UPDATE_CHECK`` (a network thread
+        spun up during construction would otherwise be torn down while still
+        blocked on the socket -- QThread "destroyed while running" abort), and
+        when the ``ShowUpdateBanner`` config is disabled. The manual Help >
+        "Check for updates" action is unaffected.
         """
         if os.environ.get("QT_QPA_PLATFORM") == "offscreen" or os.environ.get(
             "PICASSO_WORKFLOW_NO_UPDATE_CHECK"
         ):
+            return
+        # Config opt-out: an all-users install can hide the in-app update
+        # banner/"Update now" from non-admin users (who can't apply it anyway)
+        # by setting ShowUpdateBanner: false; an admin can re-enable it in a
+        # per-user config override.
+        if not CONFIG.get("ShowUpdateBanner", True):
             return
         try:
             worker = _UpdateCheckWorker(__GUIVERSION__)
