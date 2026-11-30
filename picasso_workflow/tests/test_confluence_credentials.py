@@ -11,6 +11,7 @@ import pytest
 
 from picasso_workflow.confluence import (
     resolve_confluence_credentials,
+    resolve_confluence_verify_ssl,
     NullConfluenceInterface,
 )
 
@@ -42,6 +43,7 @@ _ALL_ENV = [
     "TEST_CONFLUENCE_PAGE",
     "TEST_CONFLUENCE_USERNAME",
     "TEST_CONFLUENCE_TOKEN",
+    "CONFLUENCE_VERIFY_SSL",
 ]
 
 
@@ -123,3 +125,94 @@ def test_null_confluence_interface_inert():
     assert ci.create_page("p", "b") == "local"
     assert ci.get_page_properties("p") == ("local", "p")
     assert ci.update_page_content("p", "id", "body") is None
+
+
+# -- ConfluenceVerifySSL resolution ----------------------------------------
+
+
+def test_verify_ssl_defaults_true_when_unset():
+    assert resolve_confluence_verify_ssl(config={}) is True
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (True, True),
+        (False, False),
+        # YAML ints coerce like the string forms (0 -> False, nonzero -> True)
+        (0, False),
+        (1, True),
+        (2, True),
+        ("true", True),
+        ("True", True),
+        ("yes", True),
+        ("on", True),
+        ("1", True),
+        ("false", False),
+        ("False", False),
+        ("no", False),
+        ("off", False),
+        ("0", False),
+    ],
+)
+def test_verify_ssl_bool_coercion(value, expected):
+    cfg = {"ConfluenceVerifySSL": value}
+    assert resolve_confluence_verify_ssl(config=cfg) is expected
+
+
+def test_verify_ssl_unrecognized_string_is_secure_default():
+    # A stray path or typo must NOT be used as a CA bundle (that silently
+    # fails under the OS trust store) -- it falls back to the secure default.
+    cfg = {"ConfluenceVerifySSL": "/etc/ssl/internal-ca.pem"}
+    assert resolve_confluence_verify_ssl(config=cfg) is True
+
+
+def test_verify_ssl_env_overrides_config(monkeypatch):
+    monkeypatch.setenv("CONFLUENCE_VERIFY_SSL", "false")
+    cfg = {"ConfluenceVerifySSL": True}
+    assert resolve_confluence_verify_ssl(config=cfg) is False
+
+
+def test_verify_ssl_empty_string_is_secure_default():
+    # a blank value must not silently disable verification
+    assert resolve_confluence_verify_ssl(config={"ConfluenceVerifySSL": ""})
+
+
+def test_verify_ssl_threaded_into_con(monkeypatch):
+    # The resolved setting must reach the atlassian client at connect().
+    import picasso_workflow.confluence as cfl
+
+    captured = {}
+
+    def fake_con(**kwargs):
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(cfl, "con", fake_con)
+    monkeypatch.setenv("CONFLUENCE_VERIFY_SSL", "false")
+    ci = cfl.ConfluenceInterface(
+        base_url="https://internal.example/wiki",
+        space_key="S",
+        parent_page_title="P",
+        username=None,
+        token="t",
+        parent_page_id="pid",  # skip the title lookup (no live server)
+    )
+    assert ci.verify_ssl is False
+    assert captured.get("verify_ssl") is False
+
+
+def test_verify_ssl_explicit_arg_beats_config(monkeypatch):
+    import picasso_workflow.confluence as cfl
+
+    monkeypatch.setattr(cfl, "con", lambda **k: object())
+    monkeypatch.setenv("CONFLUENCE_VERIFY_SSL", "false")  # config/env says off
+    ci = cfl.ConfluenceInterface(
+        base_url="https://x",
+        space_key="S",
+        parent_page_title="P",
+        token="t",
+        parent_page_id="pid",
+        verify_ssl=True,  # explicit arg wins over env/config
+    )
+    assert ci.verify_ssl is True

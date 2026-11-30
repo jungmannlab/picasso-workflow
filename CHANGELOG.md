@@ -10,6 +10,26 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Added
+- **Confluence TLS now verifies against the OS trust store, with a
+  `ConfluenceVerifySSL` escape hatch.** A Confluence "Test connection" to an
+  internal server could fail with `SSLError: certificate verify failed`
+  (e.g. `certificate has expired`) even though the server opens fine in a
+  browser -- because `requests` verified against the bundled `certifi` CA list
+  rather than the OS trust store the browser uses. The package now routes TLS
+  verification through the OS trust store (`truststore`, injected at import;
+  falls back to `certifi` if unavailable), so an internal CA trusted by the OS
+  (Windows Update / group policy) is honored. For a server whose certificate is
+  genuinely broken/expired, set `ConfluenceVerifySSL: false` in `config.yaml`
+  (or `CONFLUENCE_VERIFY_SSL=false`) to skip verification (INSECURE, last
+  resort); for an internal CA, add it to the OS trust store rather than
+  disabling verification. The OS-trust-store injection is process-global; set
+  `PW_DISABLE_OS_TRUSTSTORE=1` to fall back to `certifi` on a host whose OS
+  store is incomplete. The Doctor tab shows which backend is active.
+  (`picasso_workflow/__init__.py`,
+  `picasso_workflow/confluence.py`, `picasso_workflow/doctor_tab.py`,
+  `picasso_workflow/config_template.yaml`, `pyproject.toml`)
+
 ### Changed
 - **The bundled placeholder `config_template.yaml` is now a fallback only.** It
   is loaded solely when there is no bundled `config.yaml` AND neither a

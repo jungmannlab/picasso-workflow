@@ -481,6 +481,53 @@ def load_config():
 config_logger()
 # logger = logging.getLogger(__name__)
 
+
+def _inject_os_trust_store():
+    """Route TLS verification through the OS trust store (best-effort).
+
+    ``requests`` (and the atlassian Confluence client built on it) verify
+    server certificates against the bundled ``certifi`` CA list, NOT the
+    operating-system trust store the browser uses. On a machine talking to an
+    internal server whose certificate chain the OS trusts -- e.g. an institute
+    wiki whose CA is pushed via Windows Update / group policy -- a pinned
+    ``certifi`` can reject a chain the browser accepts, surfacing as
+    ``SSLError: certificate verify failed``. ``truststore`` delegates
+    verification to the OS, matching the browser.
+
+    Injection monkeypatches the stdlib ``ssl`` module, so it must run before
+    the first HTTPS connection (here, at import, before any Confluence / update
+    / registry call). It is process-global -- it affects every in-process
+    HTTPS call, not only Confluence. On a host whose OS trust store is less
+    complete than ``certifi`` (e.g. a stripped-down container), set
+    ``PW_DISABLE_OS_TRUSTSTORE=1`` to keep the ``certifi`` behaviour. It is
+    otherwise best-effort: if ``truststore`` is absent or injection fails,
+    verification silently falls back to ``certifi``.
+    """
+    if os.environ.get("PW_DISABLE_OS_TRUSTSTORE", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    ):
+        DIAGNOSTICS["truststore"] = {"active": False, "disabled": True}
+        logger.info(
+            "OS trust store disabled via PW_DISABLE_OS_TRUSTSTORE; "
+            "using the certifi CA bundle."
+        )
+        return
+    try:
+        import truststore
+
+        truststore.inject_into_ssl()
+        DIAGNOSTICS["truststore"] = {"active": True}
+        logger.info("TLS verification routed through the OS trust store.")
+    except Exception as exc:  # pragma: no cover - env-dependent best-effort
+        DIAGNOSTICS["truststore"] = {"active": False, "error": repr(exc)}
+        logger.debug(f"OS trust store not active (using certifi): {exc!r}")
+
+
+_inject_os_trust_store()
+
 # Load the environment variables from the .env file (logs which file is used).
 _log_dotenv()
 load_dotenv()
