@@ -170,3 +170,14 @@ def test_self_update_result_ignored_after_timeout(window, monkeypatch):
     )
     window._on_self_update_result(True, "https://x/pw.whl")
     assert spawned["v"] is False  # ignored -- no updater armed
+
+
+def test_update_banner_disabled_by_config_skips_check(window, monkeypatch):
+    # ShowUpdateBanner: false -> the passive startup check never starts (so no
+    # banner / "Update now" for the non-admin users of an all-users install).
+    monkeypatch.setenv("QT_QPA_PLATFORM", "xcb")  # pass the offscreen guard
+    monkeypatch.delenv("PICASSO_WORKFLOW_NO_UPDATE_CHECK", raising=False)
+    monkeypatch.setitem(gui.CONFIG, "ShowUpdateBanner", False)
+    window._update_thread = None
+    window._start_update_check()
+    assert window._update_thread is None  # no check thread started
