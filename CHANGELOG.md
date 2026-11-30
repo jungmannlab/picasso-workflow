@@ -10,6 +10,18 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Fixed
+- **Uninstalling (Windows) no longer triggers a surprise restart.** The
+  constructor-generated NSIS uninstaller removes the whole install prefix with
+  `RMDir /r /REBOOTOK`; if the GUI was still running, its `python.exe` / DLLs
+  under the prefix were locked, so Windows scheduled a delete-on-reboot and
+  flagged a required restart (hit when uninstalling to upgrade). A
+  `pre_uninstall.bat` hook now closes a running GUI
+  (`taskkill /F /T /IM picasso-workflow-gui.exe`) before deletion, so nothing is
+  locked and the uninstall completes with no pending reboot. (Takes effect for
+  installs of this version onward -- the hook ships inside each install.)
+  (`release/pre_uninstall.bat`, `release/construct.yaml`)
+
 ## [0.8.20] - 2026-11-30
 
 ### Added

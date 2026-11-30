@@ -85,6 +85,13 @@ extra_files:
 post_install: post_install.sh      # [osx]
 post_install: post_install.bat     # [win]
 
+# Pre-uninstall hook (Windows only; constructor requires a .bat). constructor
+# copies it in as $PREFIX\pre_uninstall.bat, which the generated NSIS
+# uninstaller runs BEFORE `RMDir /r /REBOOTOK`. Ours closes a running GUI so no
+# prefix file is locked -- otherwise RMDir schedules a delete-on-reboot and
+# flags a required restart (the surprise reboot when uninstalling to upgrade).
+pre_uninstall: pre_uninstall.bat   # [win]
+
 license_file: ../LICENSE
 
 # Branding: reuse the SAME icon the GUI uses (picasso_workflow/picasso-workflow.ico,
