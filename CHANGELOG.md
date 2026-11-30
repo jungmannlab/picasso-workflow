@@ -10,6 +10,8 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+## [0.8.18] - 2026-11-27
+
 ### Added
 - **`ShowUpdateBanner` config toggle to hide the in-app update banner.** On an
   all-users install a non-admin user can't apply an in-place update, so the
