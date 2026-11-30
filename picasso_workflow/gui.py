@@ -10642,7 +10642,17 @@ class Window(QtWidgets.QMainWindow):
         self.module_descriptor = ModuleDescriptor()
 
         self.setWindowTitle(f"picasso-workflow {__GUIVERSION__}")
-        self.resize(1024, 600)
+        # Fit small / remote-desktop screens: the tab contents scroll (see
+        # _scroll_wrap), so the window may shrink well below them; and it never
+        # opens larger than the available screen (e.g. a 13" laptop over RDP).
+        self.setMinimumSize(560, 360)
+        target_w, target_h = 1024, 640
+        screen = QtWidgets.QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            target_w = min(target_w, max(560, avail.width() - 40))
+            target_h = min(target_h, max(360, avail.height() - 80))
+        self.resize(target_w, target_h)
 
         self.single_workflow = []
         self.aggregation_workflow = []
@@ -10742,7 +10752,7 @@ class Window(QtWidgets.QMainWindow):
         # Workflow Config tab
         config_tab = QtWidgets.QWidget()
         config_layout = QtWidgets.QGridLayout(config_tab)
-        self.tabs.addTab(config_tab, "Workflow Config")
+        self.tabs.addTab(self._scroll_wrap(config_tab), "Workflow Config")
 
         # Files and modules boxes in config tab, separated by a draggable
         # vertical divider so the user can trade width between the two panels.
@@ -10771,7 +10781,9 @@ class Window(QtWidgets.QMainWindow):
         # Documentation Config tab
         docconfig_tab = QtWidgets.QWidget()
         docconfig_layout = QtWidgets.QGridLayout(docconfig_tab)
-        self.tabs.addTab(docconfig_tab, "Documentation Config")
+        self.tabs.addTab(
+            self._scroll_wrap(docconfig_tab), "Documentation Config"
+        )
 
         # Documentation backend toggles
         self.document_confluence_checkbox = QtWidgets.QCheckBox(
@@ -10886,7 +10898,9 @@ class Window(QtWidgets.QMainWindow):
 
         run_on_cluster_tab = QtWidgets.QWidget()
         run_on_cluster_layout = QtWidgets.QVBoxLayout(run_on_cluster_tab)
-        self.run_tabs.addTab(run_on_cluster_tab, "Run on SLURM Cluster")
+        self.run_tabs.addTab(
+            self._scroll_wrap(run_on_cluster_tab), "Run on SLURM Cluster"
+        )
 
         # Cluster configuration grid -- a grid (not a single HBox row) so the
         # many controls keep usable width. Field columns (1/3/5) stretch; the
@@ -11209,7 +11223,7 @@ class Window(QtWidgets.QMainWindow):
 
         run_locally_tab = QtWidgets.QWidget()
         run_locally_layout = QtWidgets.QVBoxLayout(run_locally_tab)
-        self.run_tabs.addTab(run_locally_tab, "Run locally")
+        self.run_tabs.addTab(self._scroll_wrap(run_locally_tab), "Run locally")
         self.run_tabs.setTabToolTip(
             1,
             "Run the workflow on this machine, in the GUI's Python "
@@ -11306,7 +11320,7 @@ class Window(QtWidgets.QMainWindow):
         # from the saved state, and view/open it -- no Confluence needed.
         results_tab = QtWidgets.QWidget()
         QtWidgets.QVBoxLayout(results_tab)
-        self.tabs.addTab(results_tab, "Results")
+        self.tabs.addTab(self._scroll_wrap(results_tab), "Results")
         self._build_results_tab(results_tab)
 
         # Render tab: explore a run's saved localizations with the embedded
@@ -13733,6 +13747,24 @@ class Window(QtWidgets.QMainWindow):
         idx = combo.findText(current)
         combo.setCurrentIndex(idx if idx >= 0 else 0)
         combo.blockSignals(False)
+
+    def _scroll_wrap(self, widget):
+        """Wrap a tab's content in a vertical scroll area.
+
+        Lets the main window shrink below the content's natural height, so the
+        whole GUI fits on a small / remote-desktop screen and the lower controls
+        stay reachable by scrolling, instead of the tall content forcing an
+        over-tall window. The inner widget keeps the viewport width (no
+        horizontal scroll for normal layouts).
+        """
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        scroll.setWidget(widget)
+        return scroll
 
     def _on_main_tab_changed(self, index):
         """Refresh the Render / Doctor tabs when they are shown."""
