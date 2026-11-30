@@ -10,6 +10,14 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Fixed
+- **The GUI fits small / remote-desktop screens.** The tab contents (Workflow
+  Config, Documentation Config, Run → cluster/local, Results) are now wrapped in
+  scroll areas, so the window can shrink well below the content's natural height
+  and the lower controls stay reachable by scrolling instead of being clipped
+  off-screen. The window also opens no larger than the available screen (e.g. a
+  13" laptop over Remote Desktop) and can be resized small. (`picasso_workflow/gui.py`)
+
 ## [0.8.18] - 2026-11-27
 
 ### Added
