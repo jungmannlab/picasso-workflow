@@ -13752,8 +13752,8 @@ class Window(QtWidgets.QMainWindow):
         """Wrap a tab's content in a vertical scroll area.
 
         Lets the main window shrink below the content's natural height, so the
-        whole GUI fits on a small / remote-desktop screen and the lower controls
-        stay reachable by scrolling, instead of the tall content forcing an
+        whole GUI fits a small / remote-desktop screen and the lower controls
+        stay reachable by scrolling instead of the tall content forcing an
         over-tall window. The inner widget keeps the viewport width (no
         horizontal scroll for normal layouts).
         """
