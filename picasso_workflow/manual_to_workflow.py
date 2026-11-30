@@ -190,9 +190,12 @@ class ReconstructionResult:
     # single_modules / agg_modules, for the editable review table.
     single_meta: list = field(default_factory=list)
     agg_meta: list = field(default_factory=list)
-    # Suggested minimum SLURM --mem (GB), estimated from the largest channel's
-    # localization count; None when it could not be estimated.
+    # Suggested SLURM request, estimated from the workflow's modules + the
+    # input localization counts (see resource_estimation). None when it could
+    # not be estimated.
     recommended_ram_gb: int | None = None
+    recommended_nodes: int | None = None
+    recommended_gpus: int | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -274,30 +277,25 @@ def _count_locs(hdf5_path):
         return 0
 
 
-# --- RAM recommendation ---------------------------------------------------- #
-# Peak memory for a reconstructed workflow is dominated by the per-channel
-# single-dataset stage (loading the localizations, then the clustering / render
-# working arrays and the per-pick copies for undrift-from-picked). Channels run
-# sequentially within a SLURM task and ``--mem`` is per task, so we size on the
-# LARGEST single channel. Each localization costs several transient copies
-# across those steps; ``_RAM_BYTES_PER_LOC`` bundles that with headroom. This is
-# a conservative lower-bound estimate for guidance -- not a guarantee.
-_RAM_BASE_GB = 4
-_RAM_BYTES_PER_LOC = 900
-_RAM_MIN_GB = 8
-_RAM_ROUND_GB = 8
+def _fov_px(hdf5_path):
+    """Camera field of view in pixels (``Width * Height``) from the info yaml.
 
-
-def recommend_ram_gb(max_channel_locs):
-    """Recommend a minimum SLURM ``--mem`` (GB) from the largest channel's
-    localization count, rounded up. ``None`` when the count is unknown (0)."""
-    if not max_channel_locs:
-        return None
-    import math
-
-    gb = _RAM_BASE_GB + _RAM_BYTES_PER_LOC * max_channel_locs / 1e9
-    gb = max(_RAM_MIN_GB, gb)
-    return int(math.ceil(gb / _RAM_ROUND_GB) * _RAM_ROUND_GB)
+    Used only to size the render term of the resource estimate. Returns 0 when
+    the sidecar yaml can't be read or lacks the dimensions.
+    """
+    try:
+        info_path = os.path.splitext(hdf5_path)[0] + ".yaml"
+        with open(info_path, "r", encoding="utf-8") as fh:
+            for doc in yaml.safe_load_all(fh):
+                if (
+                    isinstance(doc, dict)
+                    and "Width" in doc
+                    and "Height" in doc
+                ):
+                    return int(doc["Width"]) * int(doc["Height"])
+    except Exception:
+        pass
+    return 0
 
 
 def _report(progress, message, fraction):
@@ -1961,19 +1959,42 @@ def reconstruct_workflow(
             "fit-method name is normalized for re-localization."
         )
 
-    # Recommend a minimum SLURM --mem from the largest channel's localization
-    # count (the single-dataset stage is the memory peak; see recommend_ram_gb).
-    max_channel_locs = max(
-        (_count_locs(c.base_hdf5 or c.deepest_hdf5) for c in chains),
-        default=0,
+    # Estimate the SLURM request (memory / nodes / GPU) from the workflow's
+    # modules + the input localization counts -- see resource_estimation.
+    from picasso_workflow import CONFIG, resource_estimation
+
+    channel_locs = [_count_locs(c.base_hdf5 or c.deepest_hdf5) for c in chains]
+    fov_px = next(
+        (
+            fov
+            for fov in (_fov_px(c.base_hdf5 or c.deepest_hdf5) for c in chains)
+            if fov
+        ),
+        0,
     )
-    recommended_ram_gb = recommend_ram_gb(max_channel_locs)
-    if recommended_ram_gb:
+    sd = CONFIG.get("SlurmDefault", {}) if isinstance(CONFIG, dict) else {}
+    est = resource_estimation.estimate_resources(
+        single_modules,
+        agg_modules,
+        channel_locs,
+        fov_px=fov_px,
+        pixelsize=pixelsize,
+        n_datasets=len(tree_data.get("datasets") or []) or 1,
+        n_channels=len(chains),
+        default_memory_gb=resource_estimation.parse_mem_gb(
+            sd.get("memory", "4GB")
+        ),
+        default_nodes=sd.get("nodes", 1),
+        default_gpus=sd.get("gpus", 0),
+    )
+    recommended_ram_gb = est.memory_gb
+    recommended_nodes = est.nodes
+    recommended_gpus = est.gpus
+    if any(channel_locs):
         errors.append(
-            f"info: the largest channel has ~{max_channel_locs / 1e6:.1f}M "
-            f"localizations; request at least ~{recommended_ram_gb} GB RAM per "
-            "task (SLURM --mem) to avoid out-of-memory. Prefilled in the Run "
-            "tab; increase it if later clustering/aggregation needs more."
+            "info: suggested cluster request (prefilled in the Run tab, "
+            f"raise if needed): ~{est.memory_gb} GB RAM, {est.nodes} node(s), "
+            f"{est.gpus} GPU(s). " + " ".join(est.notes)
         )
 
     _report(progress, "Done.", 1.0)
@@ -1988,6 +2009,8 @@ def reconstruct_workflow(
         single_meta=single_meta,
         agg_meta=agg_meta,
         recommended_ram_gb=recommended_ram_gb,
+        recommended_nodes=recommended_nodes,
+        recommended_gpus=recommended_gpus,
     )
 
 
