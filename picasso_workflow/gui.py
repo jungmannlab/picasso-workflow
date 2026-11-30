@@ -11331,6 +11331,9 @@ class Window(QtWidgets.QMainWindow):
         # update banner if so. Fully passive and fail-soft -- never blocks
         # startup or shows anything when offline / up to date.
         self._update_thread = None
+        # True while a self-update check is in flight; a watchdog clears it so
+        # "Checking…" can't hang if the network fetch stalls (see below).
+        self._self_update_pending = False
         # The cluster-image dropdown auto-populates (off-thread) the first time
         # the "Run on SLURM Cluster" sub-tab is shown; these back that.
         self._cluster_image_thread = None
@@ -13528,11 +13531,40 @@ class Window(QtWidgets.QMainWindow):
             thread.finished.connect(thread.deleteLater)
             thread.finished.connect(self._forget_update_thread)
             self._update_thread = thread
+            self._self_update_pending = True
             thread.start()
+            # Watchdog: urllib's socket timeout does NOT cover DNS resolution,
+            # so a broken network / firewall can leave the release fetch (and
+            # thus "Checking…") hung well past the 15 s request timeout. Recover
+            # the UI after 20 s regardless of what the worker is doing.
+            QtCore.QTimer.singleShot(20000, self._self_update_check_timed_out)
         except Exception as e:  # pragma: no cover - defensive
+            self._self_update_pending = False
             self._update_now_button.setEnabled(True)
             self._update_now_button.setText("Update now")
             logger.debug(f"Could not start the self-update: {e}")
+
+    def _self_update_check_timed_out(self):
+        """Recover the UI if the update check didn't report back in ~20 s.
+
+        The worker thread may still be blocked in a stalled network call; it is
+        left to unwind on its own (its result is ignored via the pending flag).
+        """
+        if not self._self_update_pending:
+            return  # the worker already reported
+        self._self_update_pending = False
+        self._update_now_button.setEnabled(True)
+        self._update_now_button.setText("Update now")
+        from picasso_workflow.update_check import RELEASES_PAGE_URL
+
+        self._update_message_box(
+            "Update check timed out",
+            "Couldn't reach GitHub to check for the update (network or "
+            "firewall). Try again, or download the installer directly and "
+            f'reinstall:<br><a href="{RELEASES_PAGE_URL}">'
+            f"{RELEASES_PAGE_URL}</a>",
+            warning=True,
+        )
 
     def _on_self_update_result(self, ok, wheel_url):
         """On success (``wheel_url``), confirm closing, then arm the detached
@@ -13540,6 +13572,9 @@ class Window(QtWidgets.QMainWindow):
         not auto-restarted; the updater waits for it to exit, installs, and the
         user reopens manually.
         """
+        if not self._self_update_pending:
+            return  # a watchdog timeout already handled this attempt
+        self._self_update_pending = False
         self._update_now_button.setEnabled(True)
         self._update_now_button.setText("Update now")
         if not ok:
