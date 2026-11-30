@@ -10,6 +10,19 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+## [0.8.18] - 2026-11-27
+
+### Added
+- **`ShowUpdateBanner` config toggle to hide the in-app update banner.** On an
+  all-users install a non-admin user can't apply an in-place update, so the
+  "update available / Update now" banner is just noise (or a dead end) for them.
+  Set `ShowUpdateBanner: false` in the site-wide config
+  (`C:\ProgramData\picasso_workflow\config.yaml`) to hide the passive startup
+  banner from regular users; an admin can re-enable it in their per-user
+  `config.yaml`. Defaults to `true` (unchanged behavior). The Help > "Check for
+  updates" menu action is unaffected. (`picasso_workflow/gui.py`,
+  `picasso_workflow/config_template.yaml`)
+
 ## [0.8.17] - 2026-11-27
 
 ### Fixed
