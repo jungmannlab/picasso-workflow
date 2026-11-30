@@ -10,6 +10,8 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+## [0.8.17] - 2026-11-27
+
 ### Fixed
 - **The self-update "Update now" button can no longer hang on "Checking…".** The
   background release check resolves the wheel URL over the network; if that
