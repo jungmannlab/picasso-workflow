@@ -10,6 +10,8 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+## [0.8.20] - 2026-11-30
+
 ### Added
 - **Confluence TLS now verifies against the OS trust store, with a
   `ConfluenceVerifySSL` escape hatch.** A Confluence "Test connection" to an
