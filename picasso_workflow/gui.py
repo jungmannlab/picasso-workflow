@@ -10033,6 +10033,76 @@ class GettingStartedDialog(QtWidgets.QDialog):
                 parent, "Could not create the settings file", str(e)
             )
 
+    @staticmethod
+    def open_site_config(parent=None):
+        """Open (creating if needed) the site-wide, all-users config.yaml.
+
+        The site config lives at ``_site_config_path()``
+        (``C:\\ProgramData\\picasso_workflow\\config.yaml`` on Windows,
+        ``/etc/picasso_workflow/config.yaml`` elsewhere) -- OUTSIDE the install
+        folder, so it survives app uninstall/reinstall (version updates). It
+        provides shared defaults for every user; per-user config overrides it.
+
+        Writing there usually needs admin rights (ProgramData / /etc), and the
+        GUI runs unelevated even for an admin under UAC. So: if the file is
+        missing we try to create a fully-commented template there; if that is
+        denied, we show the exact path plus an elevated command instead of
+        failing silently.
+        """
+        from picasso_workflow import _bundled_template_path, _site_config_path
+
+        site = _site_config_path()
+        try:
+            if not site.exists():
+                site.parent.mkdir(parents=True, exist_ok=True)
+                tmpl = _bundled_template_path().read_text(encoding="utf-8")
+                # Comment every active line: a freshly-seeded site file must
+                # contribute NOTHING until the admin uncomments real shared
+                # values -- otherwise the template's placeholders (blank
+                # Confluence URL, clusterXXX, ...) would become the effective
+                # config (the per-user file is merged on top, but the site
+                # file's presence already suppresses the bundled template).
+                body = "\n".join(
+                    (
+                        ln
+                        if (ln.strip() == "" or ln.lstrip().startswith("#"))
+                        else "# " + ln
+                    )
+                    for ln in tmpl.split("\n")
+                )
+                header = (
+                    "# Site-wide (all-users) picasso-workflow configuration.\n"
+                    "# Shared defaults for every user on this machine; each\n"
+                    "# user's own config.yaml overrides these keys.\n"
+                    "#\n"
+                    "# This file lives OUTSIDE the install folder, so it\n"
+                    "# SURVIVES app updates (uninstall/reinstall). Uncomment\n"
+                    "# and set the keys you want to share below.\n\n"
+                )
+                site.write_text(header + body, encoding="utf-8")
+            QtGui.QDesktopServices.openUrl(
+                QtCore.QUrl.fromLocalFile(str(site))
+            )
+        except (PermissionError, OSError) as e:
+            if sys.platform == "win32":
+                how = (
+                    f'New-Item -ItemType Directory -Force "{site.parent}"\n'
+                    f'notepad "{site}"'
+                )
+            else:
+                how = f'sudo mkdir -p "{site.parent}"\nsudo nano "{site}"'
+            QtWidgets.QMessageBox.information(
+                parent,
+                "Site-wide config needs administrator rights",
+                "The site-wide config lives (and must be created) at:\n\n"
+                f"{site}\n\n"
+                "Writing there needs administrator rights. Open an elevated "
+                "terminal and run:\n\n"
+                f"{how}\n\n"
+                "It lives outside the install folder, so it survives app "
+                f"updates.\n\n({e})",
+            )
+
     def accept(self):
         if self.dont_show.isChecked():
             try:
@@ -11392,8 +11462,12 @@ class Window(QtWidgets.QMainWindow):
         help_menu = self.menuBar().addMenu("Help")
         help_menu.addAction("Getting Started…", self._show_getting_started)
         help_menu.addAction(
-            "Open settings file…",
+            "Open my settings file…",
             lambda: GettingStartedDialog.open_user_config(self),
+        )
+        help_menu.addAction(
+            "Open site-wide config (all users)…",
+            lambda: GettingStartedDialog.open_site_config(self),
         )
         help_menu.addAction(
             "Reload settings file", self._reload_config_into_ui

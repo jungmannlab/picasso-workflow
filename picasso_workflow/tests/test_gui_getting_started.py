@@ -62,6 +62,67 @@ def test_open_user_config_does_not_clobber_existing(qapp, fake_home):
     }
 
 
+def test_open_site_config_seeds_fully_commented_template(
+    qapp, fake_home, monkeypatch
+):
+    import picasso_workflow
+    from PyQt6 import QtGui
+
+    site = fake_home / "ProgramData" / "picasso_workflow" / "config.yaml"
+    monkeypatch.setattr(picasso_workflow, "_site_config_path", lambda: site)
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda url: True)
+    assert not site.exists()
+    GettingStartedDialog.open_site_config(None)
+    assert site.exists()  # created outside any install folder -> survives
+    text = site.read_text()
+    # fully commented: a fresh site file contributes NOTHING (no placeholder
+    # spiking) until the admin uncomments real shared values.
+    assert yaml.safe_load(text) is None
+    assert "# Confluence:" in text  # template keys present, as a reference
+    assert "SURVIVES app updates" in text
+
+
+def test_open_site_config_does_not_clobber_existing(
+    qapp, fake_home, monkeypatch
+):
+    import picasso_workflow
+    from PyQt6 import QtGui
+
+    site = fake_home / "ProgramData" / "picasso_workflow" / "config.yaml"
+    site.parent.mkdir(parents=True, exist_ok=True)
+    site.write_text("Confluence:\n  URL: https://shared/wiki\n")
+    monkeypatch.setattr(picasso_workflow, "_site_config_path", lambda: site)
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda url: True)
+    GettingStartedDialog.open_site_config(None)
+    assert yaml.safe_load(site.read_text()) == {
+        "Confluence": {"URL": "https://shared/wiki"}
+    }
+
+
+def test_open_site_config_permission_denied_shows_instructions(
+    qapp, fake_home, monkeypatch
+):
+    import picasso_workflow
+    from PyQt6 import QtWidgets as _W
+
+    site = fake_home / "ProgramData" / "picasso_workflow" / "config.yaml"
+    monkeypatch.setattr(picasso_workflow, "_site_config_path", lambda: site)
+
+    def _deny(self, *a, **k):
+        raise PermissionError("Access is denied")
+
+    monkeypatch.setattr(pathlib.Path, "mkdir", _deny)
+    shown = {}
+    monkeypatch.setattr(
+        _W.QMessageBox,
+        "information",
+        lambda *a, **k: shown.setdefault("args", a),
+    )
+    GettingStartedDialog.open_site_config(None)  # must not raise
+    assert "args" in shown  # the admin-rights instructions were shown
+    assert str(site) in shown["args"][2]  # the exact path is in the message
+
+
 def test_accept_writes_marker_when_checkbox_checked(qapp, fake_home):
     d = GettingStartedDialog()
     assert d.dont_show.isChecked()  # default: show once

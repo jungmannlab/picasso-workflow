@@ -10,6 +10,22 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Added
+- **GUI can open/create the site-wide config, and docs clarify configs survive
+  updates.** The per-user (`~/.config/picasso_workflow/config.yaml`) and
+  site-wide (`C:\ProgramData\picasso_workflow\config.yaml` / `/etc/...`) configs
+  live *outside* the install folder, so they already survive uninstall/
+  reinstall (version updates) — only a config placed *inside* the install
+  folder is removed on uninstall. Previously only the per-user file had a GUI
+  entry point, so the site-wide file was set up by hand (where it's easy to
+  misplace inside the install folder). A new **Help → "Open site-wide config
+  (all users)…"** action opens it, creating a fully-commented template at the
+  correct surviving path if missing (and, where writing `C:\ProgramData` / `/etc`
+  needs admin rights, shows the exact path + an elevated command instead of
+  failing). README's config-location docs updated accordingly (and the merge
+  order now reflects the placeholder template being a fallback only).
+  (`picasso_workflow/gui.py`, `README.md`)
+
 ## [0.8.20] - 2026-11-30
 
 ### Added

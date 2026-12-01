@@ -745,7 +745,16 @@ Config files are **deep-merged** in this priority order (highest wins):
 
 1. Per-user — `~/.config/picasso_workflow/config.yaml`
 2. Site-wide — path above
-3. Bundled package default
+3. Bundled placeholder template — **fallback only**: used solely when neither
+   a per-user nor a site-wide config exists, so its example placeholders can't
+   leak into keys a real config leaves unset.
+
+Both the per-user and the site-wide config live **outside the install folder**,
+so they **survive app updates** (uninstall/reinstall) — only a config placed
+*inside* the install folder is removed when you uninstall. The GUI can
+open/create either for you: **Help → "Open my settings file…"** (per-user) and
+**Help → "Open site-wide config (all users)…"** (site-wide; needs admin rights
+to write under `C:\ProgramData` / `/etc`).
 
 Each file only needs to contain the keys it wants to override.  For
 example, a site config that sets shared cluster and Confluence defaults
