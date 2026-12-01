@@ -10046,8 +10046,9 @@ class GettingStartedDialog(QtWidgets.QDialog):
         Writing there usually needs admin rights (ProgramData / /etc), and the
         GUI runs unelevated even for an admin under UAC. So: if the file is
         missing we try to create a fully-commented template there; if that is
-        denied, we show the exact path plus an elevated command instead of
-        failing silently.
+        denied, we show the exact path plus an elevated command. Any other
+        failure shows a plain error (never a silent crash), and if the file
+        can't be opened by an associated editor we at least show its path.
         """
         from picasso_workflow import _bundled_template_path, _site_config_path
 
@@ -10079,10 +10080,30 @@ class GettingStartedDialog(QtWidgets.QDialog):
                     "# SURVIVES app updates (uninstall/reinstall). Uncomment\n"
                     "# and set the keys you want to share below.\n\n"
                 )
-                site.write_text(header + body, encoding="utf-8")
-            QtGui.QDesktopServices.openUrl(
+                try:
+                    site.write_text(header + body, encoding="utf-8")
+                except Exception:
+                    # Don't leave a partial/empty file behind: load_config
+                    # would load it as the site layer (its mere presence
+                    # suppresses the bundled template), silently dropping the
+                    # get-started defaults.
+                    try:
+                        site.unlink()
+                    except OSError:
+                        pass
+                    raise
+            if not QtGui.QDesktopServices.openUrl(
                 QtCore.QUrl.fromLocalFile(str(site))
-            )
+            ):
+                # No associated editor for .yaml (common under ProgramData) --
+                # still tell the user where the file is.
+                QtWidgets.QMessageBox.information(
+                    parent,
+                    "Site-wide config",
+                    "The site-wide config is at:\n\n"
+                    f"{site}\n\n"
+                    "Open it in a text editor to set shared defaults.",
+                )
         except (PermissionError, OSError) as e:
             if sys.platform == "win32":
                 how = (
@@ -10101,6 +10122,12 @@ class GettingStartedDialog(QtWidgets.QDialog):
                 f"{how}\n\n"
                 "It lives outside the install folder, so it survives app "
                 f"updates.\n\n({e})",
+            )
+        except Exception as e:  # never crash the menu action
+            QtWidgets.QMessageBox.warning(
+                parent,
+                "Could not open the site-wide config",
+                str(site) + f"\n\n{e}",
             )
 
     def accept(self):

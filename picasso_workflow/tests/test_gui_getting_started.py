@@ -123,6 +123,57 @@ def test_open_site_config_permission_denied_shows_instructions(
     assert str(site) in shown["args"][2]  # the exact path is in the message
 
 
+def test_open_site_config_openurl_false_shows_path(
+    qapp, fake_home, monkeypatch
+):
+    import picasso_workflow
+    from PyQt6 import QtGui
+    from PyQt6 import QtWidgets as _W
+
+    site = fake_home / "ProgramData" / "picasso_workflow" / "config.yaml"
+    monkeypatch.setattr(picasso_workflow, "_site_config_path", lambda: site)
+    # No associated editor for .yaml -> openUrl returns False.
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda url: False)
+    shown = {}
+    monkeypatch.setattr(
+        _W.QMessageBox,
+        "information",
+        lambda *a, **k: shown.setdefault("args", a),
+    )
+    GettingStartedDialog.open_site_config(None)
+    assert site.exists()  # still seeded
+    assert "args" in shown  # path shown instead of a silent no-op
+    assert str(site) in shown["args"][2]
+
+
+def test_open_site_config_cleans_partial_file_on_write_failure(
+    qapp, fake_home, monkeypatch
+):
+    import picasso_workflow
+    from PyQt6 import QtGui
+    from PyQt6 import QtWidgets as _W
+
+    site = fake_home / "ProgramData" / "picasso_workflow" / "config.yaml"
+    monkeypatch.setattr(picasso_workflow, "_site_config_path", lambda: site)
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda url: True)
+
+    def _partial_then_fail(self, data, *a, **k):
+        # leave a partial file, then fail with a NON-OSError
+        pathlib.Path.write_bytes(self, b"Confluence:\n  URL: x\n")
+        raise ValueError("boom")
+
+    monkeypatch.setattr(pathlib.Path, "write_text", _partial_then_fail)
+    warned = {}
+    monkeypatch.setattr(
+        _W.QMessageBox,
+        "warning",
+        lambda *a, **k: warned.setdefault("args", a),
+    )
+    GettingStartedDialog.open_site_config(None)  # must not raise
+    assert "args" in warned  # a plain error, not a crash
+    assert not site.exists()  # partial file removed -> no bogus site layer
+
+
 def test_accept_writes_marker_when_checkbox_checked(qapp, fake_home):
     d = GettingStartedDialog()
     assert d.dont_show.isChecked()  # default: show once
