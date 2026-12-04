@@ -18907,11 +18907,12 @@ class Window(QtWidgets.QMainWindow):
         image, which only sees host paths that are explicitly ``--bind``-ed.
         Besides the movies, a workflow may read other data files named in
         module parameters -- a 3D-calibration YAML, a mask, a SPINNA
-        structures file, ... -- all living outside the (already-bound) results
-        folder. Each one's directory must be bound or the containerized module
-        fails with ``FileNotFoundError``. Return the host-converted parent
-        directory of every such input (first-seen order, de-duplicated) so the
-        caller can add them to the ``--bind`` list.
+        structures file, ... -- plus the picasso-config and z-calibration
+        files from ``CONFIG['PicassoParameters']`` -- all living outside the
+        (already-bound) results folder. Each one's directory must be bound or
+        the containerized module fails with ``FileNotFoundError``. Return the
+        host-converted parent directory of every such input (first-seen order,
+        de-duplicated) so the caller can add them to the ``--bind`` list.
 
         Movies are always included (they are the primary input, so this also
         covers data mounted only on the run host). Path-like module-parameter
@@ -18981,6 +18982,20 @@ class Window(QtWidgets.QMainWindow):
                 logger.debug(
                     f"input path not found locally; not binding: {path}"
                 )
+
+        # The picasso-config and z-calibration files come from CONFIG
+        # (PicassoParameters), NOT module parameters, and routinely live on a
+        # mount the GUI machine can't see -- so the local-existence gate above
+        # would wrongly skip them (the exact cause of a cryptic cluster-side
+        # FileNotFoundError on the picasso-config). Bind them unconditionally,
+        # trusting the configured path, like the movies.
+        picasso_params = CONFIG.get("PicassoParameters") or {}
+        for key in ("config", "zcalibrations"):
+            cfg_path = picasso_params.get(key)
+            if isinstance(cfg_path, str):
+                cfg_path = strip_quotes(cfg_path.strip())
+                if cfg_path:
+                    add_dir(cfg_path)
         return dirs
 
     def assemble_slurm_scripts(self):

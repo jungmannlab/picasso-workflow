@@ -29,6 +29,16 @@ def qapp():
     yield app
 
 
+@pytest.fixture(autouse=True)
+def _no_ambient_picasso_params(monkeypatch):
+    """Clear CONFIG['PicassoParameters'] so the movie/module-param tests don't
+    pick up the dev config's config/z-cal paths (now auto-bound). The two
+    PicassoParameters tests set it explicitly."""
+    from picasso_workflow import CONFIG
+
+    monkeypatch.setitem(CONFIG, "PicassoParameters", {})
+
+
 @pytest.fixture
 def window(qapp):
     try:
@@ -119,6 +129,46 @@ def test_module_param_nonexistent_path_is_skipped(window):
         ("save", {"filename": "locs.hdf5"}),
         ("mask", {"mask_file": "/nope/does_not_exist/mask.hdf5"}),
     ]
+
+    dirs = window._input_data_bind_dirs(None)
+
+    assert dirs == ["/data/exp/raw/acq_1"]
+
+
+def test_picassoparameters_paths_bound_even_when_absent_locally(
+    window, monkeypatch
+):
+    """The PicassoParameters config / z-cal files come from CONFIG (not module
+    params) and routinely aren't on the GUI machine -- they must still be bound
+    (the exact gap behind a cryptic cluster-side FileNotFoundError)."""
+    from picasso_workflow import CONFIG
+
+    _seed_aggregation(window, {"R1": "/data/exp/raw/acq_1/mov_R1.tif"})
+    monkeypatch.setitem(
+        CONFIG,
+        "PicassoParameters",
+        {
+            "config": "/fs/pool5/picasso-config/config_260127.yaml",
+            "zcalibrations": "/fs/pool5/picasso-zcal/zcal.yaml",
+        },
+    )
+
+    dirs = window._input_data_bind_dirs(None)
+
+    assert "/data/exp/raw/acq_1" in dirs
+    # not present on the GUI machine, yet bound (unconditional, like movies)
+    assert "/fs/pool5/picasso-config" in dirs
+    assert "/fs/pool5/picasso-zcal" in dirs
+
+
+def test_picassoparameters_blank_or_missing_binds_nothing(window, monkeypatch):
+    """Blank / None / absent PicassoParameters paths add no bind."""
+    from picasso_workflow import CONFIG
+
+    _seed_aggregation(window, {"R1": "/data/exp/raw/acq_1/mov_R1.tif"})
+    monkeypatch.setitem(
+        CONFIG, "PicassoParameters", {"config": "", "zcalibrations": None}
+    )
 
     dirs = window._input_data_bind_dirs(None)
 

@@ -11,6 +11,14 @@ This file was started after v0.5.6; earlier history is in the git log.
 ## [Unreleased]
 
 ### Added
+- **The `PicassoParameters` config / z-calibration mounts are auto-bound for
+  cluster runs.** The GUI already auto-binds the results folder and input-file
+  dirs, but the picasso-config / z-calibration paths come from `CONFIG`
+  (not module parameters) and routinely live on a mount the GUI machine can't
+  see — so they were skipped and the containerized run failed with
+  `FileNotFoundError`. Their directories are now added to the Apptainer
+  `--bind` list unconditionally (like the movies), converted to the run host.
+  (`picasso_workflow/gui.py`)
 - **Cluster runs now name an un-bound Apptainer mount in the error log.** A file
   on a host mount not listed in `ClusterApptainer.bind_paths` (and not among the
   auto-bound results/input dirs — e.g. a `PicassoParameters.config` path) is
