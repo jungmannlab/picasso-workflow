@@ -10,6 +10,17 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Added
+- **Cluster runs now name an un-bound Apptainer mount in the error log.** A file
+  on a host mount not listed in `ClusterApptainer.bind_paths` (and not among the
+  auto-bound results/input dirs — e.g. a `PicassoParameters.config` path) is
+  invisible inside the container and fails with a bare `FileNotFoundError` deep
+  in a module — cryptic unless you already know it's about bind mounts. When a
+  module fails on a missing **absolute** path while running inside Apptainer,
+  the log now emits a loud `APPTAINER BIND MOUNT: '<path>' is not reachable …
+  add its root to ClusterApptainer.bind_paths` line pointing straight at the
+  cause and fix. (`picasso_workflow/module_runtime.py`)
+
 ## [0.8.20] - 2026-11-30
 
 ### Added

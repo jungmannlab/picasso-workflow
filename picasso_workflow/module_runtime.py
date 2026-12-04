@@ -17,6 +17,53 @@ import os
 from datetime import datetime
 
 import matplotlib.pyplot as plt
+from loguru import logger
+
+
+def _running_in_apptainer() -> bool:
+    """True when this process is inside an Apptainer/Singularity container.
+
+    Apptainer exports ``APPTAINER_CONTAINER`` (``SINGULARITY_CONTAINER`` on
+    older runtimes) and lays down ``/.singularity.d`` inside the image.
+    """
+    return bool(
+        os.environ.get("APPTAINER_CONTAINER")
+        or os.environ.get("SINGULARITY_CONTAINER")
+        or os.path.exists("/.singularity.d")
+    )
+
+
+def warn_if_apptainer_bind_missing(exc: BaseException) -> None:
+    """Log a loud, actionable hint when a container run can't reach a path.
+
+    A cluster run executes inside an Apptainer image that only sees host paths
+    explicitly ``--bind``-ed (``ClusterApptainer.bind_paths`` in config.yaml,
+    plus the results folder and input-file dirs the GUI auto-binds). A file on
+    an un-bound mount surfaces as a bare ``FileNotFoundError`` deep inside a
+    module -- cryptic unless you already know it's about bind mounts. When we
+    detect we're inside a container and the failure is a missing absolute path,
+    say so explicitly so the (SLURM) error log points straight at the cause.
+
+    Best-effort: only fires for an ``OSError`` carrying an absolute ``filename``
+    while containerized; never raises and never masks the real error (the
+    caller re-raises it unchanged).
+    """
+    filename = getattr(exc, "filename", None)
+    if (
+        not isinstance(exc, OSError)
+        or not filename
+        or not os.path.isabs(str(filename))
+        or not _running_in_apptainer()
+    ):
+        return
+    logger.error(
+        "APPTAINER BIND MOUNT: '{}' is not reachable inside the container -- "
+        "its mount is almost certainly not bind-mounted. Add its root to "
+        "ClusterApptainer.bind_paths in config.yaml and resubmit. (The results "
+        "folder and input-file directories are auto-bound; a path from e.g. "
+        "PicassoParameters.config is not.)",
+        filename,
+    )
 
 
 def module_decorator(method):
@@ -69,6 +116,9 @@ def module_decorator(method):
             parameters, results = method(self, i, parameters, results)
         except BaseException as exc:
             exc._pwf_partial_results = results
+            # A FileNotFoundError on the cluster is most often an un-bound
+            # Apptainer mount -- make that obvious in the log before re-raising.
+            warn_if_apptainer_bind_missing(exc)
             # Persist whatever locs the module held when it failed, so the
             # last data state can be inspected while debugging without
             # re-running the workflow. Best-effort: never mask the real error.
