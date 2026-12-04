@@ -18984,17 +18984,21 @@ class Window(QtWidgets.QMainWindow):
                 )
 
         # The picasso-config and z-calibration files come from CONFIG
-        # (PicassoParameters), NOT module parameters, and routinely live on a
-        # mount the GUI machine can't see -- so the local-existence gate above
-        # would wrongly skip them (the exact cause of a cryptic cluster-side
-        # FileNotFoundError on the picasso-config). Bind them unconditionally,
-        # trusting the configured path, like the movies.
-        picasso_params = CONFIG.get("PicassoParameters") or {}
-        for key in ("config", "zcalibrations"):
-            cfg_path = picasso_params.get(key)
-            if isinstance(cfg_path, str):
+        # (PicassoParameters), NOT module parameters, so they were never
+        # collected -- the gap behind a cryptic cluster-side FileNotFoundError
+        # on the picasso-config. Bind them through the SAME exists-locally gate
+        # as the inputs above: a stale/typo'd default (e.g. a leftover macOS
+        # /Volumes path) must NOT be bound, or Apptainer would reject the
+        # non-existent --bind and fail the whole job -- even a run that never
+        # reads the picasso-config. (isinstance dict guards a malformed config.)
+        picasso_params = CONFIG.get("PicassoParameters")
+        if isinstance(picasso_params, dict):
+            for key in ("config", "zcalibrations"):
+                cfg_path = picasso_params.get(key)
+                if not isinstance(cfg_path, str):
+                    continue
                 cfg_path = strip_quotes(cfg_path.strip())
-                if cfg_path:
+                if cfg_path and os.path.exists(cfg_path):
                     add_dir(cfg_path)
         return dirs
 
