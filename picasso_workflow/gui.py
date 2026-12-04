@@ -14098,7 +14098,13 @@ class Window(QtWidgets.QMainWindow):
         )
 
     def on_template_changed(self, template_name):
-        """Load a template"""
+        """Load a template, reporting the outcome in the status bar.
+
+        Loading used to be silent: a template folder that didn't exist on this
+        machine (e.g. a macOS ``/Volumes`` path in a config migrated to Windows)
+        or that held no workflow left the tables empty with no hint why. The
+        status bar now says which it is.
+        """
         try:
             template_path = (CONFIG.get("Templates") or {})[template_name]
             if template_path[:2] == 'r"' or template_path[:2] == "r'":
@@ -14111,8 +14117,16 @@ class Window(QtWidgets.QMainWindow):
                 template_folder = template_path
         except KeyError:
             return
-        # # Enable widgets when a folder is selected
-        # self._set_widgets_enabled(True)
+
+        if not os.path.isdir(template_folder):
+            msg = (
+                f"Template '{template_name}': folder not found — "
+                f"{template_folder}. Check the path in config.yaml "
+                "(and Help → Reload settings file after editing)."
+            )
+            logger.warning(f"workflow-config: {msg}")
+            self.statusBar().showMessage(msg, 0)
+            return
         logger.info(
             f"workflow-config: loading template '{template_name}' "
             f"from {template_folder}"
@@ -14128,6 +14142,27 @@ class Window(QtWidgets.QMainWindow):
             template=template_name,
             source=template_folder,
         )
+
+        # The folder exists but may hold none of the files a template needs --
+        # start_workflow.py (modules + type) or src_loc.yaml / raw_locs_list.yaml
+        # (file list). Say so rather than leaving the tables silently empty.
+        has_workflow = os.path.exists(
+            os.path.join(template_folder, "start_workflow.py")
+        )
+        has_files = any(
+            os.path.exists(os.path.join(template_folder, name))
+            for name in ("src_loc.yaml", "raw_locs_list.yaml")
+        )
+        if not has_workflow and not has_files:
+            self.statusBar().showMessage(
+                f"Template '{template_name}': nothing to load in "
+                f"{template_folder} (no start_workflow.py / src_loc.yaml).",
+                0,
+            )
+        else:
+            self.statusBar().showMessage(
+                f"Loaded template '{template_name}'.", 6000
+            )
 
     def _load_yaml_file_list(self, folder):
         """Search for YAML files in folder and load file list if found.
@@ -19208,8 +19243,6 @@ class Window(QtWidgets.QMainWindow):
             # when CPU-only hides every GPU via CUDA_VISIBLE_DEVICES="".
             use_nv=n_gpus > 0 and not cpu_only,
         )
-        # scriptname=scriptname, use_pw_module=True)
-        # scriptname=scriptname, use_pw_module=False)
         script_content = self.slurm_communicator.create_slurm_script(
             job_name,
             commands,

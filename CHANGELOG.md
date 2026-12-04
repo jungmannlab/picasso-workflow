@@ -10,6 +10,27 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Added
+- **Selecting a workflow template reports its outcome in the status bar.**
+  Template loading used to be silent: a template whose folder didn't exist on
+  this machine (e.g. a macOS `/Volumes` path in a config migrated to Windows),
+  or that held no `start_workflow.py` / `src_loc.yaml`, left the file list,
+  modules, and workflow type empty with no hint why. The status bar now says
+  which it is — *"folder not found — <path>"* (with a reminder to reload
+  settings after editing config.yaml), *"nothing to load in <folder>"*, or
+  *"Loaded template '<name>'"*. (`picasso_workflow/gui.py`)
+
+### Removed
+- **Dropped the dead `ClusterEnvironment` conda/module keys.** `pw_module`,
+  `anaconda_module`, and the top-level `conda_env` (and the `use_pw_module`
+  switch) were pre-Apptainer leftovers no longer read by any code —
+  containerized cluster runs take their interpreter/env from the `.sif` image,
+  and the legacy host-conda path uses the per-cluster `ClusterEnvironment.<host>`
+  keys (`Modules`, `CondaEnv`, …). Removed them from the bundled
+  `config_template.yaml` (so they're not copied into new configs) and deleted
+  the matching commented-out code. (`picasso_workflow/config_template.yaml`,
+  `picasso_workflow/slurm_submit.py`, `picasso_workflow/gui.py`)
+
 ## [0.8.20] - 2026-11-30
 
 ### Added

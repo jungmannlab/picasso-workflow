@@ -403,13 +403,6 @@ class SlurmCommunicator:
         commands.append(f"[ -f {secrets_file} ] && source {secrets_file}")
 
         commands.append("source /etc/profile.d/modules.sh")
-        # if use_pw_module:
-        #     commands.append(f"module load {pw_module}")
-        # else:
-        #     commands.append(f"module load {anaconda_module}")
-
-        # if not use_pw_module:
-        #     commands.append(f"conda activate {conda_env}")
 
         # Load environment modules. Containerized runs load ONLY the Apptainer
         # module (CUDA et al. live inside the image, exposed via --nv), so the
