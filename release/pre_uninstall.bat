@@ -12,13 +12,21 @@ rem cleanly with no pending reboot. Everything here is best-effort: a missing
 rem process (nothing to kill) is success, and we never fail the uninstall.
 setlocal
 
-rem Close the GUI and any child python it spawned (/T = whole process tree).
-rem Targets only our named executable, so no unrelated python is touched.
+rem Close the GUI and the child python.exe it spawned (/T = whole process
+rem tree). Targets only our named launcher exe, so no unrelated python is
+rem touched. The console_scripts launcher stays alive as python's parent, so
+rem /T reaches the python.exe that actually locks the prefix files.
 taskkill /F /T /IM picasso-workflow-gui.exe >nul 2>&1
+
+rem Belt-and-suspenders: also kill by the app's window title, in case the
+rem launcher exe already exited and left python.exe orphaned (so /T above
+rem wouldn't reach it). The title is distinctive ("picasso-workflow <ver>"),
+rem so this matches only our own window -- still nothing unrelated is touched.
+taskkill /F /FI "WINDOWTITLE eq picasso-workflow*" >nul 2>&1
 
 rem Give Windows a moment to release the file handles before RMDir runs.
 rem (ping is the console-safe sleep idiom; `timeout` can error with no stdin.)
-ping -n 2 127.0.0.1 >nul 2>&1
+ping -n 3 127.0.0.1 >nul 2>&1
 
 endlocal
 exit /b 0
