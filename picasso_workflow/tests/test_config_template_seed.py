@@ -211,3 +211,13 @@ def test_allow_local_execution_reads_site_only(monkeypatch, tmp_path):
     monkeypatch.setattr(pw, "_site_config_path", lambda: site)
     monkeypatch.setitem(pw.CONFIG, "AllowLocalExecution", True)
     assert pw.allow_local_execution() is False
+
+
+def test_allow_local_execution_int_zero_disables(monkeypatch, tmp_path):
+    # YAML int 0 must disable (not fall through to the allowed default)
+    import yaml
+
+    site = tmp_path / "config.yaml"
+    site.write_text(yaml.safe_dump({"AllowLocalExecution": 0}))
+    monkeypatch.setattr(pw, "_site_config_path", lambda: site)
+    assert pw.allow_local_execution() is False

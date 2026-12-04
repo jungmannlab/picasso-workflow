@@ -297,9 +297,15 @@ def allow_local_execution() -> bool:
     val = _site_config_data().get("AllowLocalExecution", True)
     if isinstance(val, bool):
         return val
+    if isinstance(val, (int, float)):
+        return bool(val)  # AllowLocalExecution: 0 -> disabled
     if isinstance(val, str):
-        return val.strip().lower() not in ("false", "0", "no", "off")
-    return True
+        low = val.strip().lower()
+        if low in ("false", "0", "no", "off"):
+            return False
+        if low in ("true", "1", "yes", "on"):
+            return True
+    return True  # unset / unrecognized -> default (allowed)
 
 
 def _bundled_config_path():

@@ -17,9 +17,13 @@ This file was started after v0.5.6; earlier history is in the git log.
   config.yaml`) to force cluster-only runs on a managed/shared machine. The
   flag is read **only** from the site config (via `allow_local_execution()`),
   so a per-user config cannot re-enable it. When off, the GUI's "Run locally"
-  tab shows a notice and its Start button is disabled; `start_locally()` also
-  enforces it, so no shortcut can bypass the policy. Defaults to `true`
-  (allowed). (`picasso_workflow/__init__.py`, `picasso_workflow/gui.py`,
+  tab shows a notice and its Start button is disabled. It is also enforced in
+  the **workflow engine** (`WorkflowRunner.run` / `AggregationWorkflowRunner.run`):
+  a non-container run is refused, so re-running the persisted `start_workflow.py`
+  or calling the runner API on a managed machine is blocked too — cluster runs
+  (inside the Apptainer image) are exempt. Defaults to `true` (allowed); unset /
+  no site config is a no-op everywhere. (`picasso_workflow/__init__.py`,
+  `picasso_workflow/workflow.py`, `picasso_workflow/gui.py`,
   `picasso_workflow/config_template.yaml`)
 - **GUI can open/create the site-wide config, and docs clarify configs survive
   updates.** The per-user (`~/.config/picasso_workflow/config.yaml`) and
