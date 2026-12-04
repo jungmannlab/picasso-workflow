@@ -57,10 +57,12 @@ SlurmPartitions:
   clusterXXX:
     - "cpu"
     - "gpu"
+# Per-cluster environment, keyed as in SlurmLoginNodes. Containerized runs (the
+# GUI's default -- see ClusterApptainer below) take their interpreter and env
+# from the .sif image and need NONE of this. The keys here apply only to the
+# legacy host-conda path: Modules (module load ...), plus optional CondaEnv /
+# CondaPrefix / BinPath / LibraryPath / PythonPath exported into the job.
 ClusterEnvironment:
-  pw_module: "picasso-workflow-gui"       # module name when use_pw_module is checked
-  anaconda_module: "anaconda/3/2023.03"  # module name when use_pw_module is unchecked
-  conda_env: "picasso-workflow"          # conda environment to activate
   clusterXXX:
     # Environment modules to `module load` in the SLURM job (editable in the
     # Run tab's Modules field). A CUDA module provides libNVVM + sets CUDA_HOME
