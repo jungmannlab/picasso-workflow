@@ -10,6 +10,8 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+## [0.8.21] - 2026-12-04
+
 ### Added
 - **Site-wide policy to disable local job execution.** An admin can set
   `AllowLocalExecution: false` in the all-users config
