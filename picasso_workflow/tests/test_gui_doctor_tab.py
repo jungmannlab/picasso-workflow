@@ -15,8 +15,22 @@ from picasso_workflow.doctor_tab import (  # noqa: E402
     DoctorTab,
     collect_diagnostics,
     probe_confluence,
+    _ClusterSshTestWorker,
     _env_status,
 )
+
+
+class _FakeComm:
+    def __init__(self, result=None, raises=None):
+        self._result = result
+        self._raises = raises
+        self.commands = []
+
+    def execute_ssh_command(self, cmd):
+        self.commands.append(cmd)
+        if self._raises is not None:
+            raise self._raises
+        return self._result
 
 
 @pytest.fixture(scope="module")
@@ -395,3 +409,60 @@ def test_connection_tests_show_configured_test_profile(qapp, monkeypatch):
     tab = dt.DoctorTab(main_window=None)
     assert set(tab._conn_buttons) == {"Confluence", "ConfluenceTest"}
     tab.deleteLater()
+
+
+# -- Test SSH connection (plain reachability probe) ---------------------------
+
+
+def _run_ssh_worker(comm):
+    worker = _ClusterSshTestWorker(comm)
+    got = {}
+    worker.finished.connect(lambda ok, msg: got.update(ok=ok, msg=msg))
+    worker.run()  # synchronous (no QThread) -> signal fires inline
+    return got
+
+
+def test_ssh_test_worker_success_reports_hostname(qapp):
+    comm = _FakeComm(
+        result={"success": True, "stdout": "hpcl8001\n", "stderr": ""}
+    )
+    got = _run_ssh_worker(comm)
+    assert comm.commands == ["hostname"]  # trivial, no secrets / SLURM
+    assert got == {"ok": True, "msg": "hpcl8001"}
+
+
+def test_ssh_test_worker_failure_reports_stderr(qapp):
+    comm = _FakeComm(
+        result={
+            "success": False,
+            "stdout": "",
+            "stderr": "Permission denied (publickey).",
+        }
+    )
+    got = _run_ssh_worker(comm)
+    assert got["ok"] is False
+    assert "Permission denied" in got["msg"]
+
+
+def test_ssh_test_worker_exception_reports_ssh_failed(qapp):
+    comm = _FakeComm(raises=RuntimeError("connection refused"))
+    got = _run_ssh_worker(comm)
+    assert got["ok"] is False
+    assert "SSH failed" in got["msg"] and "connection refused" in got["msg"]
+
+
+def test_on_ssh_test_result_updates_status(qapp):
+    tab = DoctorTab(main_window=None)
+    tab._on_ssh_test_result(True, "hpcl8001")
+    text = tab._cluster_status.text()
+    assert "OK" in text and "hpcl8001" in text
+    tab._on_ssh_test_result(False, "Permission denied (publickey).")
+    text = tab._cluster_status.text()
+    assert "SSH failed" in text and "Set up SSH connection" in text
+
+
+def test_doctor_tab_has_test_ssh_button(qapp):
+    tab = DoctorTab(main_window=None)
+    assert tab._cluster_ssh_test_button.text() == "Test SSH connection"
+    # disabled with no main_window (no communicator available)
+    assert not tab._cluster_ssh_test_button.isEnabled()

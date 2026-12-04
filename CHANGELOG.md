@@ -10,6 +10,17 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Added
+- **Doctor tab: a "Test SSH connection" button for the cluster.** Previously the
+  only way to check whether a cluster login node was reachable over SSH *at all*
+  was to open "Set up SSH connection…", and "Check cluster" tested the secret
+  *files* (which already presupposes SSH works) — an unclear layout. The cluster
+  box now has a dedicated connectivity row under the cluster selector: **Test
+  SSH connection** (runs a trivial `hostname` over SSH to the selected node and
+  reports reachable / auth-failed / unreachable, naming the host) next to **Set
+  up SSH connection…** (to fix it if the test fails), visually separated from the
+  secret-file Check/Upload actions below. (`picasso_workflow/doctor_tab.py`)
+
 ## [0.8.20] - 2026-11-30
 
 ### Added
