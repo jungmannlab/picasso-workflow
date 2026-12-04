@@ -40,6 +40,13 @@ AdminConsole:
 # users; an admin can re-enable it in their per-user config.yaml. The Help >
 # "Check for updates" menu action is unaffected either way.
 ShowUpdateBanner: true
+# Site-wide policy: whether running workflows on the LOCAL machine is allowed.
+# This key is honored ONLY in the all-users config
+# (C:\ProgramData\picasso_workflow\config.yaml or /etc/picasso_workflow/
+# config.yaml) -- a per-user config CANNOT override it. Set false there to
+# force cluster-only runs on a managed/shared machine (the GUI's "Run locally"
+# Start button is then disabled). Defaults to true (allowed) when unset.
+# AllowLocalExecution: true
 SlurmDefault:
   nodes: 2
   cores: 12

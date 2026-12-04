@@ -69,6 +69,29 @@ from picasso_workflow.progress import (
 )
 
 
+def _enforce_local_execution_policy() -> None:
+    """Refuse a non-container run when site policy disables local execution.
+
+    Cluster runs execute inside an Apptainer image and are exempt; a direct run
+    on a machine whose all-users config sets ``AllowLocalExecution: false`` is
+    refused. This makes the site-wide policy a real control, not only a GUI
+    nudge: re-running the persisted ``start_workflow.py`` (or calling the runner
+    API) on a managed machine is blocked too. No site config, the key unset, or
+    running inside the container -> allowed, so it is a no-op everywhere by
+    default. Imports are deferred: ``allow_local_execution`` lives in the
+    package ``__init__`` which imports this module (circular at module scope).
+    """
+    from picasso_workflow import allow_local_execution
+    from picasso_workflow.module_runtime import _running_in_apptainer
+
+    if not _running_in_apptainer() and not allow_local_execution():
+        raise WorkflowError(
+            "Local execution is disabled by the site-wide configuration "
+            "(AllowLocalExecution: false). Submit this workflow on the "
+            "cluster instead."
+        )
+
+
 # For loading yaml files
 def python_tuple_constructor(loader, node):
     """Construct a tuple from a ``tag:yaml.org,2002:python/tuple`` YAML node.
@@ -935,6 +958,7 @@ class AggregationWorkflowRunner:
             succeeded. Rank 0 (and single-task runs) return None after the
             aggregation step; failures are raised as :class:`WorkflowError`.
         """
+        _enforce_local_execution_policy()
         # Compile per-channel "run only on channels where <column>"
         # directives (``#run_on_channels``) into conditional_branch wrappers
         # before validating/tiling, so the engine runs a normal
@@ -2188,6 +2212,7 @@ class WorkflowRunner:
             Whether all modules run so far succeeded (all of them, or, on a
             stepwise run, all up to the ``stop_after`` boundary).
         """
+        _enforce_local_execution_policy()
         # pre-flight: validate dependencies/scope (warn-only, non-blocking)
         _log_workflow_validation(
             self.workflow_modules, Scope.SINGLE, "single-dataset workflow"
