@@ -209,3 +209,51 @@ def test_repoint_resets_launch_state(window, tmp_path):
     assert window._monitor_local_folder == str(other)
     assert window._local_run_started_dt is None
     assert window._local_process is None
+
+
+def _build_window(qapp):
+    try:
+        return gui.Window()
+    except Exception as e:  # pragma: no cover - environment dependent
+        pytest.skip(f"Could not construct GUI window: {e}")
+
+
+def test_local_start_disabled_by_site_policy(qapp, monkeypatch):
+    """AllowLocalExecution:false (site policy) disables the local Start button;
+    the tab stays visible so the user sees why."""
+    monkeypatch.setattr(gui, "allow_local_execution", lambda: False)
+    win = _build_window(qapp)
+    try:
+        win._set_widgets_enabled(True)  # enable ancestors; isolate the policy
+        assert win._local_exec_allowed is False
+        assert not win.start_locally_button.isEnabled()
+        assert win.run_tabs.tabText(1) == "Run locally"  # tab still shown
+    finally:
+        win.close()
+
+
+def test_local_start_enabled_when_allowed(qapp, monkeypatch):
+    monkeypatch.setattr(gui, "allow_local_execution", lambda: True)
+    win = _build_window(qapp)
+    try:
+        win._set_widgets_enabled(True)
+        assert win._local_exec_allowed is True
+        assert win.start_locally_button.isEnabled()
+    finally:
+        win.close()
+
+
+def test_start_locally_refuses_when_disabled(qapp, monkeypatch):
+    """The action enforces the policy even if invoked directly (no shortcut
+    can bypass a disabled button)."""
+    monkeypatch.setattr(gui, "allow_local_execution", lambda: False)
+    win = _build_window(qapp)
+    try:
+        win.job_info_display.clear()
+        win.start_locally()
+        assert (
+            "disabled by the site-wide" in win.job_info_display.toPlainText()
+        )
+        assert getattr(win, "_local_process", None) is None  # nothing started
+    finally:
+        win.close()

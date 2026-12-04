@@ -8,7 +8,7 @@ Initial Date: August 4, 2024
 
 from __future__ import annotations
 
-from picasso_workflow import util, CONFIG
+from picasso_workflow import util, CONFIG, allow_local_execution
 from picasso_workflow import progress as pwprogress
 from picasso_workflow.modulespec import MODULE_REGISTRY, Scope
 from picasso_workflow.picasso_set.params import (
@@ -11342,11 +11342,28 @@ class Window(QtWidgets.QMainWindow):
         local_info.setWordWrap(True)
         local_info.setStyleSheet("color: #666;")
         run_locally_layout.addWidget(local_info)
+        # Site-wide policy: an admin may disable local execution (cluster-only)
+        # via AllowLocalExecution: false in the all-users config. Read from the
+        # site config ONLY, so a per-user config can't re-enable it. When off,
+        # show a notice and disable the Start button (start_locally() also
+        # enforces it, so no shortcut bypasses the policy).
+        self._local_exec_allowed = allow_local_execution()
+        if not self._local_exec_allowed:
+            local_policy = QtWidgets.QLabel(
+                "Local execution is disabled by the site-wide configuration "
+                "(AllowLocalExecution: false). Submit this workflow on the "
+                "cluster instead."
+            )
+            local_policy.setWordWrap(True)
+            local_policy.setStyleSheet("color: #c62828; font-weight: bold;")
+            run_locally_layout.addWidget(local_policy)
         local_buttons = QtWidgets.QHBoxLayout()
         self.local_buttons_widget = QtWidgets.QWidget()
         self.local_buttons_widget.setLayout(local_buttons)
         run_locally_layout.addWidget(self.local_buttons_widget)
         start_locally_button = QtWidgets.QPushButton("Start Workflow locally")
+        start_locally_button.setEnabled(self._local_exec_allowed)
+        self.start_locally_button = start_locally_button
         local_buttons.addWidget(start_locally_button)
         start_locally_button.clicked.connect(self.start_locally)
         stop_local_button = QtWidgets.QPushButton("Stop after current module")
@@ -19586,6 +19603,17 @@ class Window(QtWidgets.QMainWindow):
         launches it with the current interpreter in the results folder and
         points the live monitor at the local ``progress.json``.
         """
+        # Enforce the site-wide policy here too (not just by disabling the
+        # button), so no code path or shortcut can start a local run when an
+        # admin has set AllowLocalExecution: false in the all-users config.
+        if not allow_local_execution():
+            self.job_info_display.append(
+                "Local execution is disabled by the site-wide configuration "
+                "(AllowLocalExecution: false). Run this workflow on the "
+                "cluster instead."
+            )
+            return
+
         # one local run at a time: a second process would race the first on
         # the same result folder and progress tree
         proc = getattr(self, "_local_process", None)

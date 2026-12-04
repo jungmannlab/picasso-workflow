@@ -279,6 +279,29 @@ def _site_config_data() -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def allow_local_execution() -> bool:
+    """Whether running workflows on the local machine is permitted.
+
+    A **site-wide-only** policy: it is read ONLY from the all-users config
+    (``C:\\ProgramData\\picasso_workflow\\config.yaml`` or
+    ``/etc/picasso_workflow/config.yaml``), never the per-user config, so an
+    admin can set ``AllowLocalExecution: false`` to force cluster-only runs on
+    a managed / shared machine and a user cannot re-enable it in their own
+    config. Defaults to ``True`` (allowed) when there is no site config or the
+    key is unset.
+
+    Returns
+    -------
+    bool
+    """
+    val = _site_config_data().get("AllowLocalExecution", True)
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        return val.strip().lower() not in ("false", "0", "no", "off")
+    return True
+
+
 def _bundled_config_path():
     """Path to the bundled ``config.yaml`` (the dev-checkout base config)."""
     return importlib.resources.files("picasso_workflow").joinpath(

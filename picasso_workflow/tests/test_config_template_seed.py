@@ -172,3 +172,42 @@ def test_site_config_keys_reads_top_level(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(pw, "_site_config_path", lambda: site)
     assert pw._site_config_keys() == {"SlurmLoginNodes", "Confluence"}
+
+
+# -- allow_local_execution (site-wide-only policy) --------------------------
+
+
+def test_allow_local_execution_default_true(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        pw, "_site_config_path", lambda: tmp_path / "none.yaml"
+    )
+    assert pw.allow_local_execution() is True
+
+
+def test_allow_local_execution_site_false(monkeypatch, tmp_path):
+    import yaml
+
+    site = tmp_path / "config.yaml"
+    site.write_text(yaml.safe_dump({"AllowLocalExecution": False}))
+    monkeypatch.setattr(pw, "_site_config_path", lambda: site)
+    assert pw.allow_local_execution() is False
+
+
+def test_allow_local_execution_string_false(monkeypatch, tmp_path):
+    import yaml
+
+    site = tmp_path / "config.yaml"
+    site.write_text(yaml.safe_dump({"AllowLocalExecution": "no"}))
+    monkeypatch.setattr(pw, "_site_config_path", lambda: site)
+    assert pw.allow_local_execution() is False
+
+
+def test_allow_local_execution_reads_site_only(monkeypatch, tmp_path):
+    # site says false; a per-user value (in merged CONFIG) must NOT override it
+    import yaml
+
+    site = tmp_path / "config.yaml"
+    site.write_text(yaml.safe_dump({"AllowLocalExecution": False}))
+    monkeypatch.setattr(pw, "_site_config_path", lambda: site)
+    monkeypatch.setitem(pw.CONFIG, "AllowLocalExecution", True)
+    assert pw.allow_local_execution() is False

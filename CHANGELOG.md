@@ -11,6 +11,16 @@ This file was started after v0.5.6; earlier history is in the git log.
 ## [Unreleased]
 
 ### Added
+- **Site-wide policy to disable local job execution.** An admin can set
+  `AllowLocalExecution: false` in the all-users config
+  (`C:\ProgramData\picasso_workflow\config.yaml` / `/etc/picasso_workflow/
+  config.yaml`) to force cluster-only runs on a managed/shared machine. The
+  flag is read **only** from the site config (via `allow_local_execution()`),
+  so a per-user config cannot re-enable it. When off, the GUI's "Run locally"
+  tab shows a notice and its Start button is disabled; `start_locally()` also
+  enforces it, so no shortcut can bypass the policy. Defaults to `true`
+  (allowed). (`picasso_workflow/__init__.py`, `picasso_workflow/gui.py`,
+  `picasso_workflow/config_template.yaml`)
 - **GUI can open/create the site-wide config, and docs clarify configs survive
   updates.** The per-user (`~/.config/picasso_workflow/config.yaml`) and
   site-wide (`C:\ProgramData\picasso_workflow\config.yaml` / `/etc/...`) configs
