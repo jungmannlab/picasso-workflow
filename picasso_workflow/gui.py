@@ -8,7 +8,7 @@ Initial Date: August 4, 2024
 
 from __future__ import annotations
 
-from picasso_workflow import util, CONFIG
+from picasso_workflow import util, CONFIG, allow_local_execution
 from picasso_workflow import progress as pwprogress
 from picasso_workflow.modulespec import MODULE_REGISTRY, Scope
 from picasso_workflow.picasso_set.params import (
@@ -10033,6 +10033,103 @@ class GettingStartedDialog(QtWidgets.QDialog):
                 parent, "Could not create the settings file", str(e)
             )
 
+    @staticmethod
+    def open_site_config(parent=None):
+        """Open (creating if needed) the site-wide, all-users config.yaml.
+
+        The site config lives at ``_site_config_path()``
+        (``C:\\ProgramData\\picasso_workflow\\config.yaml`` on Windows,
+        ``/etc/picasso_workflow/config.yaml`` elsewhere) -- OUTSIDE the install
+        folder, so it survives app uninstall/reinstall (version updates). It
+        provides shared defaults for every user; per-user config overrides it.
+
+        Writing there usually needs admin rights (ProgramData / /etc), and the
+        GUI runs unelevated even for an admin under UAC. So: if the file is
+        missing we try to create a fully-commented template there; if that is
+        denied, we show the exact path plus an elevated command. Any other
+        failure shows a plain error (never a silent crash), and if the file
+        can't be opened by an associated editor we at least show its path.
+        """
+        from picasso_workflow import _bundled_template_path, _site_config_path
+
+        site = _site_config_path()
+        try:
+            if not site.exists():
+                site.parent.mkdir(parents=True, exist_ok=True)
+                tmpl = _bundled_template_path().read_text(encoding="utf-8")
+                # Comment every active line: a freshly-seeded site file must
+                # contribute NOTHING until the admin uncomments real shared
+                # values -- otherwise the template's placeholders (blank
+                # Confluence URL, clusterXXX, ...) would become the effective
+                # config (the per-user file is merged on top, but the site
+                # file's presence already suppresses the bundled template).
+                body = "\n".join(
+                    (
+                        ln
+                        if (ln.strip() == "" or ln.lstrip().startswith("#"))
+                        else "# " + ln
+                    )
+                    for ln in tmpl.split("\n")
+                )
+                header = (
+                    "# Site-wide (all-users) picasso-workflow configuration.\n"
+                    "# Shared defaults for every user on this machine; each\n"
+                    "# user's own config.yaml overrides these keys.\n"
+                    "#\n"
+                    "# This file lives OUTSIDE the install folder, so it\n"
+                    "# SURVIVES app updates (uninstall/reinstall). Uncomment\n"
+                    "# and set the keys you want to share below.\n\n"
+                )
+                try:
+                    site.write_text(header + body, encoding="utf-8")
+                except Exception:
+                    # Don't leave a partial/empty file behind: load_config
+                    # would load it as the site layer (its mere presence
+                    # suppresses the bundled template), silently dropping the
+                    # get-started defaults.
+                    try:
+                        site.unlink()
+                    except OSError:
+                        pass
+                    raise
+            if not QtGui.QDesktopServices.openUrl(
+                QtCore.QUrl.fromLocalFile(str(site))
+            ):
+                # No associated editor for .yaml (common under ProgramData) --
+                # still tell the user where the file is.
+                QtWidgets.QMessageBox.information(
+                    parent,
+                    "Site-wide config",
+                    "The site-wide config is at:\n\n"
+                    f"{site}\n\n"
+                    "Open it in a text editor to set shared defaults.",
+                )
+        except (PermissionError, OSError) as e:
+            if sys.platform == "win32":
+                how = (
+                    f'New-Item -ItemType Directory -Force "{site.parent}"\n'
+                    f'notepad "{site}"'
+                )
+            else:
+                how = f'sudo mkdir -p "{site.parent}"\nsudo nano "{site}"'
+            QtWidgets.QMessageBox.information(
+                parent,
+                "Site-wide config needs administrator rights",
+                "The site-wide config lives (and must be created) at:\n\n"
+                f"{site}\n\n"
+                "Writing there needs administrator rights. Open an elevated "
+                "terminal and run:\n\n"
+                f"{how}\n\n"
+                "It lives outside the install folder, so it survives app "
+                f"updates.\n\n({e})",
+            )
+        except Exception as e:  # never crash the menu action
+            QtWidgets.QMessageBox.warning(
+                parent,
+                "Could not open the site-wide config",
+                str(site) + f"\n\n{e}",
+            )
+
     def accept(self):
         if self.dont_show.isChecked():
             try:
@@ -11245,11 +11342,28 @@ class Window(QtWidgets.QMainWindow):
         local_info.setWordWrap(True)
         local_info.setStyleSheet("color: #666;")
         run_locally_layout.addWidget(local_info)
+        # Site-wide policy: an admin may disable local execution (cluster-only)
+        # via AllowLocalExecution: false in the all-users config. Read from the
+        # site config ONLY, so a per-user config can't re-enable it. When off,
+        # show a notice and disable the Start button (start_locally() also
+        # enforces it, so no shortcut bypasses the policy).
+        self._local_exec_allowed = allow_local_execution()
+        if not self._local_exec_allowed:
+            local_policy = QtWidgets.QLabel(
+                "Local execution is disabled by the site-wide configuration "
+                "(AllowLocalExecution: false). Submit this workflow on the "
+                "cluster instead."
+            )
+            local_policy.setWordWrap(True)
+            local_policy.setStyleSheet("color: #c62828; font-weight: bold;")
+            run_locally_layout.addWidget(local_policy)
         local_buttons = QtWidgets.QHBoxLayout()
         self.local_buttons_widget = QtWidgets.QWidget()
         self.local_buttons_widget.setLayout(local_buttons)
         run_locally_layout.addWidget(self.local_buttons_widget)
         start_locally_button = QtWidgets.QPushButton("Start Workflow locally")
+        start_locally_button.setEnabled(self._local_exec_allowed)
+        self.start_locally_button = start_locally_button
         local_buttons.addWidget(start_locally_button)
         start_locally_button.clicked.connect(self.start_locally)
         stop_local_button = QtWidgets.QPushButton("Stop after current module")
@@ -11392,8 +11506,12 @@ class Window(QtWidgets.QMainWindow):
         help_menu = self.menuBar().addMenu("Help")
         help_menu.addAction("Getting Started…", self._show_getting_started)
         help_menu.addAction(
-            "Open settings file…",
+            "Open my settings file…",
             lambda: GettingStartedDialog.open_user_config(self),
+        )
+        help_menu.addAction(
+            "Open site-wide config (all users)…",
+            lambda: GettingStartedDialog.open_site_config(self),
         )
         help_menu.addAction(
             "Reload settings file", self._reload_config_into_ui
@@ -14098,7 +14216,13 @@ class Window(QtWidgets.QMainWindow):
         )
 
     def on_template_changed(self, template_name):
-        """Load a template"""
+        """Load a template, reporting the outcome in the status bar.
+
+        Loading used to be silent: a template folder that didn't exist on this
+        machine (e.g. a macOS ``/Volumes`` path in a config migrated to Windows)
+        or that held no workflow left the tables empty with no hint why. The
+        status bar now says which it is.
+        """
         try:
             template_path = (CONFIG.get("Templates") or {})[template_name]
             if template_path[:2] == 'r"' or template_path[:2] == "r'":
@@ -14111,8 +14235,16 @@ class Window(QtWidgets.QMainWindow):
                 template_folder = template_path
         except KeyError:
             return
-        # # Enable widgets when a folder is selected
-        # self._set_widgets_enabled(True)
+
+        if not os.path.isdir(template_folder):
+            msg = (
+                f"Template '{template_name}': folder not found — "
+                f"{template_folder}. Check the path in config.yaml "
+                "(and Help → Reload settings file after editing)."
+            )
+            logger.warning(f"workflow-config: {msg}")
+            self.statusBar().showMessage(msg, 0)
+            return
         logger.info(
             f"workflow-config: loading template '{template_name}' "
             f"from {template_folder}"
@@ -14128,6 +14260,27 @@ class Window(QtWidgets.QMainWindow):
             template=template_name,
             source=template_folder,
         )
+
+        # The folder exists but may hold none of the files a template needs --
+        # start_workflow.py (modules + type) or src_loc.yaml / raw_locs_list.yaml
+        # (file list). Say so rather than leaving the tables silently empty.
+        has_workflow = os.path.exists(
+            os.path.join(template_folder, "start_workflow.py")
+        )
+        has_files = any(
+            os.path.exists(os.path.join(template_folder, name))
+            for name in ("src_loc.yaml", "raw_locs_list.yaml")
+        )
+        if not has_workflow and not has_files:
+            self.statusBar().showMessage(
+                f"Template '{template_name}': nothing to load in "
+                f"{template_folder} (no start_workflow.py / src_loc.yaml).",
+                0,
+            )
+        else:
+            self.statusBar().showMessage(
+                f"Loaded template '{template_name}'.", 6000
+            )
 
     def _load_yaml_file_list(self, folder):
         """Search for YAML files in folder and load file list if found.
@@ -18907,11 +19060,12 @@ class Window(QtWidgets.QMainWindow):
         image, which only sees host paths that are explicitly ``--bind``-ed.
         Besides the movies, a workflow may read other data files named in
         module parameters -- a 3D-calibration YAML, a mask, a SPINNA
-        structures file, ... -- all living outside the (already-bound) results
-        folder. Each one's directory must be bound or the containerized module
-        fails with ``FileNotFoundError``. Return the host-converted parent
-        directory of every such input (first-seen order, de-duplicated) so the
-        caller can add them to the ``--bind`` list.
+        structures file, ... -- plus the picasso-config and z-calibration
+        files from ``CONFIG['PicassoParameters']`` -- all living outside the
+        (already-bound) results folder. Each one's directory must be bound or
+        the containerized module fails with ``FileNotFoundError``. Return the
+        host-converted parent directory of every such input (first-seen order,
+        de-duplicated) so the caller can add them to the ``--bind`` list.
 
         Movies are always included (they are the primary input, so this also
         covers data mounted only on the run host). Path-like module-parameter
@@ -18981,6 +19135,24 @@ class Window(QtWidgets.QMainWindow):
                 logger.debug(
                     f"input path not found locally; not binding: {path}"
                 )
+
+        # The picasso-config and z-calibration files come from CONFIG
+        # (PicassoParameters), NOT module parameters, so they were never
+        # collected -- the gap behind a cryptic cluster-side FileNotFoundError
+        # on the picasso-config. Bind them through the SAME exists-locally gate
+        # as the inputs above: a stale/typo'd default (e.g. a leftover macOS
+        # /Volumes path) must NOT be bound, or Apptainer would reject the
+        # non-existent --bind and fail the whole job -- even a run that never
+        # reads the picasso-config. (isinstance dict guards a malformed config.)
+        picasso_params = CONFIG.get("PicassoParameters")
+        if isinstance(picasso_params, dict):
+            for key in ("config", "zcalibrations"):
+                cfg_path = picasso_params.get(key)
+                if not isinstance(cfg_path, str):
+                    continue
+                cfg_path = strip_quotes(cfg_path.strip())
+                if cfg_path and os.path.exists(cfg_path):
+                    add_dir(cfg_path)
         return dirs
 
     def assemble_slurm_scripts(self):
@@ -19208,8 +19380,6 @@ class Window(QtWidgets.QMainWindow):
             # when CPU-only hides every GPU via CUDA_VISIBLE_DEVICES="".
             use_nv=n_gpus > 0 and not cpu_only,
         )
-        # scriptname=scriptname, use_pw_module=True)
-        # scriptname=scriptname, use_pw_module=False)
         script_content = self.slurm_communicator.create_slurm_script(
             job_name,
             commands,
@@ -19433,6 +19603,17 @@ class Window(QtWidgets.QMainWindow):
         launches it with the current interpreter in the results folder and
         points the live monitor at the local ``progress.json``.
         """
+        # Enforce the site-wide policy here too (not just by disabling the
+        # button), so no code path or shortcut can start a local run when an
+        # admin has set AllowLocalExecution: false in the all-users config.
+        if not allow_local_execution():
+            self.job_info_display.append(
+                "Local execution is disabled by the site-wide configuration "
+                "(AllowLocalExecution: false). Run this workflow on the "
+                "cluster instead."
+            )
+            return
+
         # one local run at a time: a second process would race the first on
         # the same result folder and progress tree
         proc = getattr(self, "_local_process", None)

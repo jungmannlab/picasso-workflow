@@ -29,6 +29,16 @@ def qapp():
     yield app
 
 
+@pytest.fixture(autouse=True)
+def _no_ambient_picasso_params(monkeypatch):
+    """Clear CONFIG['PicassoParameters'] so the movie/module-param tests don't
+    pick up the dev config's config/z-cal paths (now auto-bound). The two
+    PicassoParameters tests set it explicitly."""
+    from picasso_workflow import CONFIG
+
+    monkeypatch.setitem(CONFIG, "PicassoParameters", {})
+
+
 @pytest.fixture
 def window(qapp):
     try:
@@ -123,3 +133,66 @@ def test_module_param_nonexistent_path_is_skipped(window):
     dirs = window._input_data_bind_dirs(None)
 
     assert dirs == ["/data/exp/raw/acq_1"]
+
+
+def test_picassoparameters_existing_paths_are_bound(
+    tmp_path, window, monkeypatch
+):
+    """The PicassoParameters config / z-cal files (from CONFIG, not module
+    params) get their dirs bound when present -- the gap behind a cryptic
+    cluster-side FileNotFoundError on the picasso-config."""
+    from picasso_workflow import CONFIG
+
+    cfg = tmp_path / "picasso-config" / "config_260127.yaml"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text("x: 1\n")
+    zcal = tmp_path / "picasso-zcal" / "zcal.yaml"
+    zcal.parent.mkdir(parents=True)
+    zcal.write_text("x: 1\n")
+
+    _seed_aggregation(window, {"R1": "/data/exp/raw/acq_1/mov_R1.tif"})
+    monkeypatch.setitem(
+        CONFIG,
+        "PicassoParameters",
+        {"config": str(cfg), "zcalibrations": str(zcal)},
+    )
+
+    dirs = window._input_data_bind_dirs(None)
+
+    assert "/data/exp/raw/acq_1" in dirs
+    assert str(cfg.parent) in dirs
+    assert str(zcal.parent) in dirs
+
+
+def test_picassoparameters_stale_path_not_bound(window, monkeypatch):
+    """A stale/typo'd path (not on this machine, unmappable) is NOT bound --
+    else Apptainer would reject a non-existent --bind and fail even a run that
+    never reads the picasso-config."""
+    from picasso_workflow import CONFIG
+
+    _seed_aggregation(window, {"R1": "/data/exp/raw/acq_1/mov_R1.tif"})
+    monkeypatch.setitem(
+        CONFIG,
+        "PicassoParameters",
+        {"config": "/nope/stale/picasso-config/config.yaml"},
+    )
+
+    dirs = window._input_data_bind_dirs(None)
+
+    assert dirs == ["/data/exp/raw/acq_1"]  # stale path skipped (no bad bind)
+
+
+def test_picassoparameters_blank_or_nondict_binds_nothing(window, monkeypatch):
+    """Blank / None paths, and a malformed (non-dict) PicassoParameters, add
+    no bind and never crash."""
+    from picasso_workflow import CONFIG
+
+    _seed_aggregation(window, {"R1": "/data/exp/raw/acq_1/mov_R1.tif"})
+    monkeypatch.setitem(
+        CONFIG, "PicassoParameters", {"config": "", "zcalibrations": None}
+    )
+    assert window._input_data_bind_dirs(None) == ["/data/exp/raw/acq_1"]
+
+    # a hand-edited scalar/garbage PicassoParameters must not crash
+    monkeypatch.setitem(CONFIG, "PicassoParameters", "malformed-scalar")
+    assert window._input_data_bind_dirs(None) == ["/data/exp/raw/acq_1"]

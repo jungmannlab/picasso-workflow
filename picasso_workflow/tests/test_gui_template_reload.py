@@ -25,14 +25,16 @@ def qapp():
     yield app
 
 
-def test_template_reloads_on_every_user_pick(qapp, monkeypatch):
+def test_template_reloads_on_every_user_pick(qapp, tmp_path, monkeypatch):
     try:
         win = gui.Window()
     except Exception as e:  # pragma: no cover - environment dependent
         pytest.skip(f"Could not construct GUI window: {e}")
     try:
         calls = []
-        monkeypatch.setitem(CONFIG, "Templates", {"T": "/tmp/pw-template"})
+        tdir = tmp_path / "tmpl"  # must exist -- on_template_changed now
+        tdir.mkdir()  # skips the loaders for a missing folder
+        monkeypatch.setitem(CONFIG, "Templates", {"T": str(tdir)})
         monkeypatch.setattr(
             win, "_load_yaml_file_list", lambda f: calls.append(("files", f))
         )
@@ -51,6 +53,42 @@ def test_template_reloads_on_every_user_pick(qapp, monkeypatch):
         combo.textActivated.emit("T")
 
         wf_calls = [c for c in calls if c[0] == "wf"]
-        assert wf_calls == [("wf", "/tmp/pw-template")] * 2
+        assert wf_calls == [("wf", str(tdir))] * 2
+    finally:
+        win.close()
+
+
+def test_template_status_reports_outcome(qapp, tmp_path, monkeypatch):
+    """Selecting a template reports its outcome in the status bar instead of
+    silently leaving the tables empty (missing folder / empty folder / ok)."""
+    try:
+        win = gui.Window()
+    except Exception as e:  # pragma: no cover - environment dependent
+        pytest.skip(f"Could not construct GUI window: {e}")
+    try:
+        # Isolate the status logic (which is driven by os.path checks) from the
+        # real file loaders.
+        monkeypatch.setattr(win, "_load_yaml_file_list", lambda f: None)
+        monkeypatch.setattr(win, "_load_workflow_definition", lambda f: None)
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        full = tmp_path / "full"
+        full.mkdir()
+        (full / "start_workflow.py").write_text("workflow_modules_sgl = []\n")
+        monkeypatch.setitem(
+            CONFIG,
+            "Templates",
+            {
+                "Missing": str(tmp_path / "nope"),
+                "Empty": str(empty),
+                "Full": str(full),
+            },
+        )
+        win.on_template_changed("Missing")
+        assert "folder not found" in win.statusBar().currentMessage()
+        win.on_template_changed("Empty")
+        assert "nothing to load" in win.statusBar().currentMessage()
+        win.on_template_changed("Full")
+        assert "Loaded template 'Full'" in win.statusBar().currentMessage()
     finally:
         win.close()

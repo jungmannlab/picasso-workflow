@@ -460,6 +460,36 @@ class _ClusterSecretsCheckWorker(QtCore.QObject):
         )
 
 
+class _ClusterSshTestWorker(QtCore.QObject):
+    """Probe plain SSH reachability of the selected login node, off-thread.
+
+    Runs a trivial command (no SLURM, no secrets), so a green result means the
+    SSH connection and key auth to the selected node work -- a prerequisite for
+    the secret-file check/upload. Emits ``finished(ok, message)``: on success
+    ``message`` is the remote hostname.
+    """
+
+    finished = QtCore.pyqtSignal(bool, str)
+
+    def __init__(self, communicator) -> None:
+        super().__init__()
+        self._comm = communicator
+
+    def run(self) -> None:
+        try:
+            res = self._comm.execute_ssh_command("hostname")
+        except Exception as e:  # pragma: no cover - defensive
+            self.finished.emit(False, f"SSH failed: {e}")
+            return
+        if not res.get("success"):
+            self.finished.emit(
+                False,
+                (res.get("stderr") or "").strip() or "SSH command failed",
+            )
+            return
+        self.finished.emit(True, (res.get("stdout") or "").strip())
+
+
 class _ClusterSecretsUploadWorker(QtCore.QObject):
     """Write the two secret files over SSH, off the GUI thread.
 
@@ -627,7 +657,9 @@ class DoctorTab(QtWidgets.QWidget):
         layout.addWidget(conn_group)
 
         # --- cluster secrets: check / provision over SSH ---
-        sec_group = QtWidgets.QGroupBox("Cluster secrets (SLURM)")
+        sec_group = QtWidgets.QGroupBox(
+            "Cluster (SLURM) — connection & secrets"
+        )
         sec_layout = QtWidgets.QGridLayout(sec_group)
         blurb = QtWidgets.QLabel(
             "Set up and check the Confluence token files on the cluster so "
@@ -653,21 +685,48 @@ class DoctorTab(QtWidgets.QWidget):
         self._cluster_host_label = QtWidgets.QLabel("")
         sec_layout.addWidget(self._cluster_host_label, 1, 2)
 
+        # Connectivity row: is the selected node reachable over SSH at all?
+        # This is separate from -- and a prerequisite for -- the secret-file
+        # actions below, so it sits right under the cluster selector.
+        self._cluster_ssh_test_button = QtWidgets.QPushButton(
+            "Test SSH connection"
+        )
+        self._cluster_ssh_test_button.setToolTip(
+            "SSH to the selected login node and run a trivial command -- "
+            "confirms the node is reachable and your key auth works, "
+            "independent of the secret files below."
+        )
+        self._cluster_ssh_test_button.clicked.connect(
+            self._test_ssh_connection
+        )
+        sec_layout.addWidget(self._cluster_ssh_test_button, 2, 0)
+
+        self._cluster_ssh_button = QtWidgets.QPushButton(
+            "Set up SSH connection…"
+        )
+        self._cluster_ssh_button.setToolTip(
+            "Generate/select an SSH key and install it on the selected login "
+            "node (opens the SSH setup dialog), so the test and Check/Upload "
+            "can connect."
+        )
+        self._cluster_ssh_button.clicked.connect(self._setup_cluster_ssh)
+        sec_layout.addWidget(self._cluster_ssh_button, 2, 1)
+
         sec_layout.addWidget(
-            QtWidgets.QLabel("Confluence token (operational):"), 2, 0
+            QtWidgets.QLabel("Confluence token (operational):"), 3, 0
         )
         self._op_token_edit = QtWidgets.QLineEdit()
         self._op_token_edit.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
-        sec_layout.addWidget(self._op_token_edit, 2, 1, 1, 2)
+        sec_layout.addWidget(self._op_token_edit, 3, 1, 1, 2)
 
         sec_layout.addWidget(
-            QtWidgets.QLabel("Confluence TEST token (optional):"), 3, 0
+            QtWidgets.QLabel("Confluence TEST token (optional):"), 4, 0
         )
         self._test_token_edit = QtWidgets.QLineEdit()
         self._test_token_edit.setEchoMode(
             QtWidgets.QLineEdit.EchoMode.Password
         )
-        sec_layout.addWidget(self._test_token_edit, 3, 1, 1, 2)
+        sec_layout.addWidget(self._test_token_edit, 4, 1, 1, 2)
 
         self._cluster_check_button = QtWidgets.QPushButton("Check cluster")
         self._cluster_check_button.setToolTip(
@@ -676,7 +735,7 @@ class DoctorTab(QtWidgets.QWidget):
             "values)."
         )
         self._cluster_check_button.clicked.connect(self._check_cluster_secrets)
-        sec_layout.addWidget(self._cluster_check_button, 4, 0)
+        sec_layout.addWidget(self._cluster_check_button, 5, 0)
 
         self._cluster_upload_button = QtWidgets.QPushButton(
             "Upload to cluster…"
@@ -689,17 +748,7 @@ class DoctorTab(QtWidgets.QWidget):
         self._cluster_upload_button.clicked.connect(
             self._upload_cluster_secrets
         )
-        sec_layout.addWidget(self._cluster_upload_button, 4, 1)
-
-        self._cluster_ssh_button = QtWidgets.QPushButton(
-            "Set up SSH connection…"
-        )
-        self._cluster_ssh_button.setToolTip(
-            "Generate/select an SSH key and install it on the selected login "
-            "node (opens the SSH setup dialog), so Check/Upload can connect."
-        )
-        self._cluster_ssh_button.clicked.connect(self._setup_cluster_ssh)
-        sec_layout.addWidget(self._cluster_ssh_button, 4, 2)
+        sec_layout.addWidget(self._cluster_upload_button, 5, 1)
 
         self._cluster_status = QtWidgets.QLabel("not checked")
         self._cluster_status.setWordWrap(True)
@@ -707,7 +756,7 @@ class DoctorTab(QtWidgets.QWidget):
         self._cluster_status.setTextInteractionFlags(
             QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
         )
-        sec_layout.addWidget(self._cluster_status, 5, 0, 1, 3)
+        sec_layout.addWidget(self._cluster_status, 6, 0, 1, 3)
         sec_layout.setColumnStretch(2, 1)
         layout.addWidget(sec_group)
 
@@ -961,8 +1010,10 @@ class DoctorTab(QtWidgets.QWidget):
         can_ssh = bool(host) and hasattr(
             self.main_window, "_ensure_slurm_communicator"
         )
-        # Disabled while a check/upload is in flight so the two can't overlap.
+        # Disabled while a check/upload/test is in flight so they can't overlap.
         enabled = can_ssh and not self._cluster_busy
+        if hasattr(self, "_cluster_ssh_test_button"):
+            self._cluster_ssh_test_button.setEnabled(enabled)
         self._cluster_check_button.setEnabled(enabled)
         self._cluster_upload_button.setEnabled(enabled)
         # The SSH-setup button is usable even when SSH isn't working yet --
@@ -1005,6 +1056,48 @@ class DoctorTab(QtWidgets.QWidget):
         self._threads.append(thread)
         self._connect_quit_hook()
         thread.start()
+
+    def _test_ssh_connection(self) -> None:
+        """Probe plain SSH reachability of the selected cluster, off-thread."""
+        if self._cluster_busy:
+            return
+        host = self._cluster_host()
+        if not host or not hasattr(
+            self.main_window, "_ensure_slurm_communicator"
+        ):
+            return
+        try:
+            comm = self.main_window._ensure_slurm_communicator(host)
+        except Exception as e:
+            self._cluster_status.setText(
+                f"<span style='color:#c62828'>Could not connect: "
+                f"{html.escape(str(e))}</span>"
+            )
+            return
+        self._set_cluster_busy(True)
+        self._cluster_status.setText("testing SSH…")
+        self._start_cluster_worker(
+            _ClusterSshTestWorker(comm), self._on_ssh_test_result
+        )
+
+    def _on_ssh_test_result(self, ok, message) -> None:
+        self._set_cluster_busy(False)
+        if not ok:
+            hint = (
+                " &mdash; if the key or host isn't set up yet, use "
+                "<b>Set up SSH connection…</b>."
+            )
+            self._cluster_status.setText(
+                f"<span style='color:#c62828'>SSH failed: "
+                f"{html.escape(message)}</span>{hint}"
+            )
+            return
+        reached = (
+            f" (reached <b>{html.escape(message)}</b>)" if message else ""
+        )
+        self._cluster_status.setText(
+            f"<span style='color:#2e7d32'>SSH connection OK{reached}.</span>"
+        )
 
     def _check_cluster_secrets(self) -> None:
         """Check the two secret files on the selected cluster, off-thread."""
