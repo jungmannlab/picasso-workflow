@@ -10,6 +10,68 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Added
+- **GUI can open/create the site-wide config, and docs clarify configs survive
+  updates.** The per-user (`~/.config/picasso_workflow/config.yaml`) and
+  site-wide (`C:\ProgramData\picasso_workflow\config.yaml` / `/etc/...`) configs
+  live *outside* the install folder, so they already survive uninstall/
+  reinstall (version updates) — only a config placed *inside* the install
+  folder is removed on uninstall. Previously only the per-user file had a GUI
+  entry point, so the site-wide file was set up by hand (where it's easy to
+  misplace inside the install folder). A new **Help → "Open site-wide config
+  (all users)…"** action opens it, creating a fully-commented template at the
+  correct surviving path if missing (and, where writing `C:\ProgramData` / `/etc`
+  needs admin rights, shows the exact path + an elevated command instead of
+  failing). README's config-location docs updated accordingly (and the merge
+  order now reflects the placeholder template being a fallback only).
+  (`picasso_workflow/gui.py`, `README.md`)
+- **Doctor tab: a "Test SSH connection" button for the cluster.** Previously the
+  only way to check whether a cluster login node was reachable over SSH *at all*
+  was to open "Set up SSH connection…", and "Check cluster" tested the secret
+  *files* (which already presupposes SSH works) — an unclear layout. The cluster
+  box now has a dedicated connectivity row under the cluster selector: **Test
+  SSH connection** (runs a trivial `hostname` over SSH to the selected node and
+  reports reachable / auth-failed / unreachable, naming the host) next to **Set
+  up SSH connection…** (to fix it if the test fails), visually separated from the
+  secret-file Check/Upload actions below. (`picasso_workflow/doctor_tab.py`)
+- **Selecting a workflow template reports its outcome in the status bar.**
+  Template loading used to be silent: a template whose folder didn't exist on
+  this machine (e.g. a macOS `/Volumes` path in a config migrated to Windows),
+  or that held no `start_workflow.py` / `src_loc.yaml`, left the file list,
+  modules, and workflow type empty with no hint why. The status bar now says
+  which it is — *"folder not found — <path>"* (with a reminder to reload
+  settings after editing config.yaml), *"nothing to load in <folder>"*, or
+  *"Loaded template '<name>'"*. (`picasso_workflow/gui.py`)
+- **The `PicassoParameters` config / z-calibration mounts are auto-bound for
+  cluster runs.** The GUI already auto-binds the results folder and input-file
+  dirs, but the picasso-config / z-calibration paths come from `CONFIG`
+  (not module parameters) and routinely live on a mount the GUI machine can't
+  see — so they were never collected and the containerized run failed with
+  `FileNotFoundError`. Their directories are now added to the Apptainer
+  `--bind` list through the same "bind if present on the run machine" gate as
+  the other input files (a stale/typo'd path is skipped rather than aborting
+  the whole job on a non-existent bind). (`picasso_workflow/gui.py`)
+- **Cluster runs now name an un-bound Apptainer mount in the error log.** A file
+  on a host mount not listed in `ClusterApptainer.bind_paths` (and not among the
+  auto-bound results/input dirs — e.g. a `PicassoParameters.config` path) is
+  invisible inside the container and fails with a bare `FileNotFoundError` deep
+  in a module — cryptic unless you already know it's about bind mounts. When a
+  module fails on a missing **absolute** path while running inside Apptainer,
+  the log now emits a loud `APPTAINER BIND MOUNT: '<path>' is not reachable …
+  add its root to ClusterApptainer.bind_paths` line pointing straight at the
+  cause and fix. (`picasso_workflow/module_runtime.py`)
+
+### Removed
+- **Dropped the dead `ClusterEnvironment` conda/module keys.** `pw_module`,
+  `anaconda_module`, and the top-level `conda_env` (and the `use_pw_module`
+  switch) were pre-Apptainer leftovers no longer read by any code —
+  containerized cluster runs take their interpreter/env from the `.sif` image,
+  and the legacy host-conda path uses the per-cluster `ClusterEnvironment.<host>`
+  keys (`Modules`, `CondaEnv`, …). Removed them from the bundled
+  `config_template.yaml` (so they're not copied into new configs) and deleted
+  the matching commented-out code. (`picasso_workflow/config_template.yaml`,
+  `picasso_workflow/slurm_submit.py`, `picasso_workflow/gui.py`)
+
 ### Fixed
 - **Uninstalling (Windows) no longer triggers a surprise restart.** The
   constructor-generated NSIS uninstaller removes the whole install prefix with
@@ -17,10 +79,11 @@ This file was started after v0.5.6; earlier history is in the git log.
   under the prefix were locked, so Windows scheduled a delete-on-reboot and
   flagged a required restart (hit when uninstalling to upgrade). A
   `pre_uninstall.bat` hook now closes a running GUI
-  (`taskkill /F /T /IM picasso-workflow-gui.exe`) before deletion, so nothing is
-  locked and the uninstall completes with no pending reboot. (Takes effect for
-  installs of this version onward -- the hook ships inside each install.)
-  (`release/pre_uninstall.bat`, `release/construct.yaml`)
+  (`taskkill /F /T /IM picasso-workflow-gui.exe`, with a window-title fallback)
+  before deletion, so nothing is locked and the uninstall completes with no
+  pending reboot. (Takes effect for installs of this version onward -- the hook
+  ships inside each install.) (`release/pre_uninstall.bat`,
+  `release/construct.yaml`)
 
 ## [0.8.20] - 2026-11-30
 
