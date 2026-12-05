@@ -10,6 +10,20 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Added
+- **The `dbscan` module supports a 3D `radius_z` (nm).** Previously it clustered
+  isotropically (one `radius` in x, y and z), which under-clusters 3D data
+  (e.g. after `zfit`) along z, where astigmatism precision is ~2–3× worse than
+  in xy. A new optional `radius_z` (nm) is forwarded to picasso's
+  `clusterer.dbscan` (which scales z accordingly), giving an ellipsoidal
+  neighbourhood. Absent → unchanged isotropic behaviour. This brings the legacy
+  `dbscan` module in line with picasso's `clusterer.dbscan` signature and the
+  `picasso_dbscan` native module, which already expose `radius_z`. Note: this
+  is a *correctness* knob, not a performance one — `dbscan` wraps sklearn DBSCAN
+  and does not scale to millions of localizations regardless of `radius_z`; for
+  large data use `smlm_clusterer` / `picasso_smlm_cluster` (KDTree, O(n)).
+  (`picasso_workflow/analyse.py`)
+
 ## [0.8.21] - 2026-12-04
 
 ### Added

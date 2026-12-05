@@ -4942,7 +4942,16 @@ class AutoPicasso(
             Required keys:
 
             ``radius`` : float
-                The DBSCAN radius parameter in nm.
+                The DBSCAN radius parameter in nm (the xy search radius).
+            ``radius_z`` : float, optional
+                Separate search radius in z (nm) for 3D data. Default None =
+                isotropic (``radius`` in every dimension). For 3D (e.g. after
+                ``zfit``) the axial precision is ~2-3x worse than xy, so an
+                isotropic ``radius`` under-clusters in z; set a larger
+                ``radius_z`` for an ellipsoidal neighbourhood. This is a
+                correctness knob, not a speed one -- ``dbscan`` wraps sklearn
+                DBSCAN and does not scale to millions of locs; for large data
+                use ``smlm_clusterer`` / ``picasso_smlm_cluster``.
             ``min_samples`` : int
                 Number of localizations within ``radius`` for a point to be a
                 core sample.
@@ -4971,6 +4980,12 @@ class AutoPicasso(
         """
         min_samples = parameters["min_samples"]
         min_locs = parameters["min_locs"]
+        # Separate z radius for 3D (nm); None keeps the isotropic behaviour.
+        # picasso scales z by radius/radius_z so one epsilon=radius search gives
+        # an ellipsoidal (radius, radius, radius_z) neighbourhood -- so a 3D run
+        # clusters correctly along z (worse axial precision) instead of
+        # under-clustering with an isotropic radius.
+        radius_z = parameters.get("radius_z")
         # label locs according to clusters. picasso 1.0 takes the radius in nm
         # (0.11 took camera pixels + a pixelsize to convert), so the config
         # value, already in nm, is passed straight through. It returns
@@ -4979,8 +4994,8 @@ class AutoPicasso(
         n_locs_in = len(self.locs)
         logger.info(
             f"dbscan: clustering {n_locs_in} localizations "
-            f"(radius={parameters['radius']} nm, min_samples={min_samples}, "
-            f"min_locs={min_locs})."
+            f"(radius={parameters['radius']} nm, radius_z={radius_z}, "
+            f"min_samples={min_samples}, min_locs={min_locs})."
         )
         self.locs, _dbscan_info = clusterer.dbscan(
             self.locs,
@@ -4988,6 +5003,7 @@ class AutoPicasso(
             radius=parameters["radius"],
             min_samples=min_samples,
             min_locs=min_locs,
+            radius_z=radius_z,
         )
         # The cluster count is the dominant cost driver for a downstream
         # gaussian_mixture_cluster (g5m fits a GMM per cluster); log it so a
