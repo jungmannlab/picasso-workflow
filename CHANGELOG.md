@@ -10,6 +10,21 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Fixed
+- **Manual→Workflow wizard now emits `density.radius` / `link_locs.d_max` in nm**
+  to match their nm unification (see *Changed* below). The wizard had converted
+  the manual nm values to camera pixels (`_px`) for the old px convention; with
+  the modules now nm, that produced a value ~`pixelsize`× too small. picasso-1.0
+  manual keys (`Radius (nm)`, `Max. distance (nm)`) now pass through unchanged,
+  and legacy px keys (`Radius`, `Maximum Distance`) are converted px→nm to keep
+  the same physical size. (`picasso_workflow/manual_to_workflow.py`)
+
+### Changed
+- **Parameter docs updated to match the nm/`radius_z` changes:** the `dbscan`
+  GUI schema and `AbstractModuleCollection` contract now document the optional
+  3D `radius_z` (nm); the `link_locs` `d_max` is documented as nm (was px); the
+  `density` radius notes nm. (`picasso_workflow/gui.py`, `picasso_workflow/util.py`)
+
 ### Added
 - **The `dbscan` module supports a 3D `radius_z` (nm).** Previously it clustered
   isotropically (one `radius` in x, y and z), which under-clusters 3D data
