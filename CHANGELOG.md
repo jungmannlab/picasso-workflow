@@ -11,6 +11,10 @@ This file was started after v0.5.6; earlier history is in the git log.
 ## [Unreleased]
 
 ### Fixed
+- **Confluence report labels corrected for the nm change:** the `link_locs`
+  report labelled `Maximum Distance` as `[px]` (now `[nm]`), the `density`
+  report's `Radius` had no unit (now `nm`), and the `dbscan` report now also
+  shows `radius_z`. (`picasso_workflow/confluence.py`)
 - **Manual→Workflow wizard now emits `density.radius` / `link_locs.d_max` in nm**
   to match their nm unification (see *Changed* below). The wizard had converted
   the manual nm values to camera pixels (`_px`) for the old px convention; with
