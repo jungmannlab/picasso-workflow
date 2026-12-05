@@ -4946,9 +4946,12 @@ class AutoPicasso(
             ``radius_z`` : float, optional
                 Separate search radius in z (nm) for 3D data. Default None =
                 isotropic (``radius`` in every dimension). For 3D (e.g. after
-                ``zfit``), an isotropic ``radius`` large enough to bridge the
-                axial extent is huge in xy and makes DBSCAN ~O(N^2) (it hangs);
-                set a small xy ``radius`` and a larger ``radius_z`` instead.
+                ``zfit``) the axial precision is ~2-3x worse than xy, so an
+                isotropic ``radius`` under-clusters in z; set a larger
+                ``radius_z`` for an ellipsoidal neighbourhood. This is a
+                correctness knob, not a speed one -- ``dbscan`` wraps sklearn
+                DBSCAN and does not scale to millions of locs; for large data
+                use ``smlm_clusterer`` / ``picasso_smlm_cluster``.
             ``min_samples`` : int
                 Number of localizations within ``radius`` for a point to be a
                 core sample.
@@ -4979,9 +4982,9 @@ class AutoPicasso(
         min_locs = parameters["min_locs"]
         # Separate z radius for 3D (nm); None keeps the isotropic behaviour.
         # picasso scales z by radius/radius_z so one epsilon=radius search gives
-        # an ellipsoidal (radius, radius, radius_z) neighbourhood -- lets a 3D
-        # run use a small xy radius without the axial extent forcing a huge
-        # (xy-over-merging, ~O(N^2)) isotropic radius.
+        # an ellipsoidal (radius, radius, radius_z) neighbourhood -- so a 3D run
+        # clusters correctly along z (worse axial precision) instead of
+        # under-clustering with an isotropic radius.
         radius_z = parameters.get("radius_z")
         # label locs according to clusters. picasso 1.0 takes the radius in nm
         # (0.11 took camera pixels + a pixelsize to convert), so the config
