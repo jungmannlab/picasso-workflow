@@ -180,6 +180,26 @@ _LEGACY_CHANNEL_CHECKPOINT_MODULES = {
     "save_datasets_aggregated",
 }
 
+#: Legacy single-dataset modules superseded by a behavioural picasso-native
+#: ("picasso_*") twin. Running one logs a deprecation warning naming the twin
+#: (see ``WorkflowRunner.call_module``); the legacy module still runs. Only
+#: clean 1:1 twins are listed -- e.g. the custom centre-of-mass ``render`` and
+#: the iterative ``align_channels`` have no drop-in native equivalent and are
+#: intentionally absent. For large datasets ``dbscan`` scales poorly (sklearn
+#: DBSCAN); ``smlm_clusterer`` / ``picasso_smlm_cluster`` is the KDTree-based
+#: alternative.
+_DEPRECATED_MODULES = {
+    "dbscan": "picasso_dbscan",
+    "hdbscan": "picasso_hdbscan",
+    "smlm_clusterer": "picasso_smlm_cluster",
+    "density": "picasso_density",
+    "link_locs": "picasso_link",
+    "nneighbor": "picasso_nneighbor",
+    "zfit": "picasso_zfit",
+    "undrift_aim": "picasso_undrift_aim",
+    "undrift_rcc": "picasso_undrift_rcc",
+}
+
 
 def _existing_file(fp) -> str | None:
     """Resolve a persisted file path against the current machine.
@@ -3036,6 +3056,13 @@ class WorkflowRunner:
         """
         key = f"{i:02d}_{fun_name}"
         logger.debug(f"Working on {key}")
+
+        twin = _DEPRECATED_MODULES.get(fun_name)
+        if twin is not None:
+            logger.warning(
+                f"Module '{fun_name}' is deprecated; prefer the picasso-native "
+                f"'{twin}'. The legacy module still runs for now."
+            )
 
         # Wire intra-module progress: long picasso calls forward their frame/
         # spot/segment counts through this callback, which the analysis worker

@@ -24,6 +24,29 @@ This file was started after v0.5.6; earlier history is in the git log.
   large data use `smlm_clusterer` / `picasso_smlm_cluster` (KDTree, O(n)).
   (`picasso_workflow/analyse.py`)
 
+### Changed
+- **`density` and `link_locs` radii are now in nanometres**, aligning their
+  length unit with `dbscan` / `smlm_clusterer` (all nm). Previously
+  `density.radius` and `link_locs.d_max` were multiplied by the pixel size
+  internally (a picasso-0.11→1.0 back-compat shim treating the value as camera
+  pixels). **Breaking for templates still passing pixels:** multiply the old
+  value by the pixel size to keep the same physical radius.
+  (`picasso_workflow/analyse.py`)
+
+### Deprecated
+- **Legacy single-dataset modules with a picasso-native twin now log a
+  deprecation warning** naming the `picasso_*` replacement when they run
+  (`dbscan`→`picasso_dbscan`, `hdbscan`→`picasso_hdbscan`,
+  `smlm_clusterer`→`picasso_smlm_cluster`, `density`→`picasso_density`,
+  `link_locs`→`picasso_link`, `nneighbor`→`picasso_nneighbor`,
+  `zfit`→`picasso_zfit`, `undrift_aim`→`picasso_undrift_aim`,
+  `undrift_rcc`→`picasso_undrift_rcc`). The legacy modules still run. Modules
+  without a clean 1:1 native twin (e.g. the custom centre-of-mass `render`,
+  the iterative `align_channels`) are intentionally not deprecated. Note
+  `dbscan` (sklearn DBSCAN) does not scale to millions of localizations;
+  `smlm_clusterer` / `picasso_smlm_cluster` (KDTree, O(n), native 3D) is the
+  scalable alternative. (`picasso_workflow/workflow.py`)
+
 ## [0.8.21] - 2026-12-04
 
 ### Added
