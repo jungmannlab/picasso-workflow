@@ -805,7 +805,7 @@ class AbstractModuleCollection(abc.ABC):
             Required keys:
 
             ``radius`` : float
-                The radius for calculating local density.
+                The radius for calculating local density, in nm.
 
             Optional keys:
 
@@ -830,7 +830,7 @@ class AbstractModuleCollection(abc.ABC):
             Required keys:
 
             ``radius`` : float
-                The DBSCAN radius parameter in nm.
+                The DBSCAN radius parameter in nm (the xy search radius).
             ``min_samples`` : int
                 Minimum number of samples required for a cluster.
             ``continue_with_centers`` : bool
@@ -838,6 +838,11 @@ class AbstractModuleCollection(abc.ABC):
 
             Optional keys:
 
+            ``radius_z`` : float
+                Separate search radius in z (nm) for 3D data. Default None =
+                isotropic (``radius`` in every dimension). For large datasets
+                prefer ``smlm_clusterer`` / ``picasso_smlm_cluster`` (``dbscan``
+                wraps sklearn DBSCAN and does not scale to millions of locs).
             ``save_locs`` : bool
                 Whether to save clustered localization data to the results
                 folder.
@@ -2072,8 +2077,8 @@ class AbstractModuleCollection(abc.ABC):
         parameters : dict
             Required keys:
 
-            ``d_max`` : int
-                Maximum distance to link, in pixels.
+            ``d_max`` : float
+                Maximum distance to link, in nm.
             ``tolerance`` : int
                 Maximum transient dark time, in frames.
         results : dict

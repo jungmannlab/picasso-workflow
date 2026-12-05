@@ -2239,7 +2239,7 @@ class ModuleDescriptor(util.AbstractModuleCollection):
         parameters: dict
             with required keys:
                 radius : float
-                    the radius for calculating local density
+                    the radius for calculating local density, in nm
             and optional keys:
                 save_locs : bool
                     whether to save the locs into the results folder
@@ -2313,12 +2313,17 @@ class ModuleDescriptor(util.AbstractModuleCollection):
         parameters : dict
             Required keys:
                 radius : float
-                    The DBSCAN radius parameter in nm
+                    The DBSCAN radius parameter in nm (the xy search radius)
                 min_samples : int
                     Minimum number of samples required for a cluster
                 continue_with_centers : bool
                     Whether to replace localizations with cluster centers
             Optional keys:
+                radius_z : float
+                    Separate search radius in z (nm) for 3D data. Default
+                    None = isotropic (``radius`` in every dimension). For
+                    large datasets prefer smlm_clusterer / picasso_smlm_cluster
+                    (dbscan wraps sklearn DBSCAN and does not scale).
                 save_locs : bool
                     Whether to save clustered localization data to results
                     folder
@@ -2378,6 +2383,18 @@ class ModuleDescriptor(util.AbstractModuleCollection):
                 "max": 100,
                 "default": 0,
                 "required": True,
+            },
+            "radius_z": {
+                "type": "float",
+                "description": (
+                    "Separate search radius in z (nm) for 3D data. Empty = "
+                    "isotropic (radius in every dimension). For large datasets "
+                    "prefer smlm_clusterer / picasso_smlm_cluster."
+                ),
+                "unit": "nm",
+                "min": 1.0,
+                "max": 1000.0,
+                "required": False,
             },
             "continue_with_centers": {
                 "type": "bool",
@@ -6545,8 +6562,8 @@ class ModuleDescriptor(util.AbstractModuleCollection):
             the index of the module
         parameters: dict
             with required keys:
-                d_max : int
-                    maximum distance to link [px]
+                d_max : float
+                    maximum distance to link [nm]
                 tolerance : int
                     maximum transient dark time [frames]
             and optional keys:
@@ -6556,9 +6573,9 @@ class ModuleDescriptor(util.AbstractModuleCollection):
         """
         parameters_spec = {
             "d_max": {
-                "type": "int",
-                "description": "Maximum distance to link, in pixels",
-                "unit": "px",
+                "type": "float",
+                "description": "Maximum distance to link, in nm",
+                "unit": "nm",
                 "required": True,
             },
             "tolerance": {
@@ -8367,7 +8384,7 @@ class ParameterWidgetInfo:
         self.has_default = has_default
         self.default_value = default_value
         # Label text: the parameter name plus its unit when the spec
-        # declares one (e.g. "radius [px]").
+        # declares one (e.g. "radius [nm]").
         self.display_name = display_name or param_name
         self.use_default = has_default
         # Amber "changed" marker shown when this parameter's behaviour/units
@@ -20559,7 +20576,7 @@ class Window(QtWidgets.QMainWindow):
         row_widget.field_layout = row_layout
 
         # Create label; a spec-declared unit becomes part of it,
-        # e.g. "radius [px]"
+        # e.g. "radius [nm]"
         unit = param_metadata.get("unit")
         display_name = f"{param_name} [{unit}]" if unit else param_name
         label = QtWidgets.QLabel(display_name)
