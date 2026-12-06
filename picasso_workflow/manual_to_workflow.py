@@ -353,6 +353,7 @@ def estimate_resources_for_paths(
         pixelsize=pixelsize,
         is_aggregation=is_aggregation,
         n_channels=n_channels,
+        cores=sd.get("cores"),
         default_memory_gb=resource_estimation.parse_mem_gb(
             sd.get("memory", "4GB")
         ),

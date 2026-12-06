@@ -212,3 +212,77 @@ def test_is_aggregation_override_sizes_multiple_nodes():
 
 def test_format_mem_gb_rounds_sub_gb_up():
     assert re_.format_mem_gb(re_.parse_mem_gb("512MB")) == "1GB"
+
+
+def test_localize_stage_raises_memory_on_movie_input():
+    # A movie-input workflow has no loc files yet (channel_locs=0), so without
+    # the localize term it would just floor at the default and OOM in localize.
+    loc = re_.estimate_resources(
+        _single("load_dataset_movie", "identify", "localize"),
+        [],
+        channel_locs=[0],
+        cores=12,
+        default_memory_gb=4,
+    )
+    no_loc = re_.estimate_resources(
+        _single("load_dataset_movie", "undrift_rcc"),
+        [],
+        channel_locs=[0],
+        cores=12,
+        default_memory_gb=4,
+    )
+    assert loc.memory_gb > no_loc.memory_gb
+    # 4 GB base + 12 workers * 6 GB (FOV unknown -> scale 1.0) = 76
+    assert loc.memory_gb == 76
+
+
+def test_localize_memory_scales_with_cores():
+    few = re_.estimate_resources(
+        _single("load_dataset_movie", "localize"),
+        [],
+        channel_locs=[0],
+        cores=4,
+        default_memory_gb=4,
+    ).memory_gb
+    many = re_.estimate_resources(
+        _single("load_dataset_movie", "localize"),
+        [],
+        channel_locs=[0],
+        cores=16,
+        default_memory_gb=4,
+    ).memory_gb
+    assert few < many
+
+
+def test_localize_memory_scales_with_fov():
+    small = re_.estimate_resources(
+        _single("load_dataset_movie", "localize"),
+        [],
+        channel_locs=[0],
+        fov_px=512 * 512,
+        cores=12,
+        default_memory_gb=4,
+    ).memory_gb
+    large = re_.estimate_resources(
+        _single("load_dataset_movie", "localize"),
+        [],
+        channel_locs=[0],
+        fov_px=4096 * 4096,
+        cores=12,
+        default_memory_gb=4,
+    ).memory_gb
+    assert small < large
+
+
+def test_cores_irrelevant_without_localize():
+    # The localize term fires only for identify/localize modules; cores must
+    # not change the estimate for a clustering-only workflow.
+    base = dict(
+        single_modules=_single("load_dataset_localizations", "smlm_clusterer"),
+        agg_modules=[],
+        channel_locs=[5_200_000],
+        default_memory_gb=4,
+    )
+    without = re_.estimate_resources(cores=None, **base).memory_gb
+    with_cores = re_.estimate_resources(cores=48, **base).memory_gb
+    assert without == with_cores
