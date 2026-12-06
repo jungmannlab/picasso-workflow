@@ -41,6 +41,18 @@ _HEAVY_MODULES = {"hdbscan", "dbscan_molint"}
 _GPU_MODULES = {"localize"}
 _RENDER_MODULES = {"render"}
 
+# Modules that fit spots from a raw movie with one picasso worker per core.
+# Each worker buffers frame batches + fit boxes, so this stage scales with the
+# worker (core) count and the frame size. It dominates memory on movie-input
+# workflows -- and the per-localization term above cannot size it, because at
+# estimate time there are usually no localization files yet (channel_locs is 0,
+# so memory would otherwise just floor at the config default and OOM in
+# identify/localize). The per-worker figure is a heuristic peak at the
+# reference FOV; calibrate against `sacct MaxRSS` from a real run if it is off.
+_LOCALIZE_MODULES = {"identify", "localize", "picasso_localize"}
+_LOCALIZE_GB_PER_WORKER = 6.0
+_LOCALIZE_REF_FOV_PX = 2048 * 2048
+
 _BASE_GB = 4  # interpreter + picasso / numba + libs
 _MIN_GB = 8  # never suggest a tiny request
 _ROUND_GB = 4  # round up to a friendly grid
@@ -148,6 +160,24 @@ def _render_bytes(single_modules, fov_px, pixelsize):
     return render_bytes, oversampling
 
 
+def _localize_bytes(single_names, fov_px, cores):
+    """Peak bytes for the parallel identify/localize stage.
+
+    picasso forks one fit/identify worker per core, each buffering frame
+    batches and fit boxes, so the stage scales with the worker count and the
+    frame size. Returns ``(bytes, workers)``; ``(0, 0)`` when no identify /
+    localize module is present.
+    """
+    if not any(n in _LOCALIZE_MODULES for n in single_names):
+        return 0, 0
+    workers = max(1, int(cores or 1))
+    if fov_px:
+        fov_scale = max(0.25, float(fov_px) / _LOCALIZE_REF_FOV_PX)
+    else:
+        fov_scale = 1.0
+    return int(workers * _LOCALIZE_GB_PER_WORKER * 1e9 * fov_scale), workers
+
+
 def _round_up_gb(bytes_, floor_gb):
     gb = max(_MIN_GB, _BASE_GB + bytes_ / 1e9)
     rounded = int(math.ceil(gb / _ROUND_GB) * _ROUND_GB)
@@ -165,6 +195,7 @@ def estimate_resources(
     pixelsize=None,
     is_aggregation=None,
     n_channels=None,
+    cores=None,
     default_memory_gb=4.0,
     default_nodes=1,
     default_gpus=0,
@@ -190,6 +221,9 @@ def estimate_resources(
         module list may be empty while the run is still an aggregation).
     n_channels : int, optional
         Channel count, for the explanatory notes only.
+    cores : int, optional
+        CPUs per task (parallel fit/identify workers), for the identify/
+        localize memory term. None/0 -> assume a single worker.
     default_memory_gb, default_nodes, default_gpus : numbers
         Current config defaults; the suggestion never drops below them.
 
@@ -212,7 +246,10 @@ def estimate_resources(
     render_bytes, oversampling = _render_bytes(
         single_modules, fov_px, pixelsize
     )
-    single_bytes = per_loc * max_locs + render_bytes
+    localize_bytes, localize_workers = _localize_bytes(
+        single_names, fov_px, cores
+    )
+    single_bytes = per_loc * max_locs + render_bytes + localize_bytes
     # The aggregation rank loads every channel's saved localizations together.
     agg_bytes = (
         _BYTES_PER_LOC_BASE * sum(channel_locs) if is_aggregation else 0
@@ -233,6 +270,13 @@ def estimate_resources(
         notes.append(
             f"Includes a full-FOV render at ~{oversampling:.0f}x oversampling "
             f"(~{render_bytes / 1e9:.1f} GB image)."
+        )
+    if localize_bytes:
+        notes.append(
+            "Includes the parallel identify/localize stage "
+            f"(~{localize_workers} worker(s) x "
+            f"{_LOCALIZE_GB_PER_WORKER:.0f} GB = ~{localize_bytes / 1e9:.0f} "
+            "GB); raise memory or lower cores if it still OOMs."
         )
     if is_aggregation and agg_bytes > single_bytes:
         notes.append(
