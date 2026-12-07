@@ -35,9 +35,13 @@ _BYTES_PER_LOC_HEAVY = 5000
 # finders, format converters and calibrations all fall here.
 #
 # Neighbour-graph / KDTree clustering: transient ~ neighbour pairs. This is
-# density-dependent, so the per-loc figure is a heuristic lower bound (dense
-# data has far more neighbours -- see the note emitted when one of these drives
-# the peak).
+# density-dependent, so the per-loc figure is a heuristic lower bound for
+# typical (sparse) data; dense data has far more neighbours. Calibration: SLURM
+# job 6624307 (6M locs, radius 2xNeNA / radius_z 4xNeNA synaptic-neuron data)
+# peaked at MaxRSS ~89 GB, i.e. ~10 kB/loc for the clustering transient -- ~3x
+# this factor. It is deliberately NOT raised to that: sparse origami clustering
+# is far lighter and would be badly over-provisioned. The caveat note (emitted
+# when one of these drives the peak) flags the dense tail instead.
 _CLUSTER_MODULES = {
     "density",
     "dbscan",
@@ -352,8 +356,10 @@ def estimate_resources(
     if driver and ("neighbour-graph" in driver or "near-quadratic" in driver):
         notes.append(
             "Clustering memory scales with localization *density* (neighbour "
-            "count), which cannot be known ahead of time -- dense data can "
-            "exceed this. Add headroom, or link localizations first."
+            "count), which cannot be known ahead of time, and dense data can "
+            "exceed this estimate several-fold -- a 6M-loc synaptic-neuron run "
+            "peaked near ~90 GB (~10 kB/loc, ~3x this factor). Budget "
+            "generously, or link localizations first to thin the neighbours."
         )
     if driver and "parallel fit" in driver:
         notes.append(
