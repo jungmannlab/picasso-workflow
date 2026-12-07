@@ -10,6 +10,15 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Fixed
+- **Resource estimator (review follow-up):** the radius-aware clustering term
+  no longer scales the estimate *below* the baseline for small radii -- it is
+  floored at 1.0 so a smaller radius never under-provisions (density, the
+  dominant unknown, may already exceed the default). Corrected the dense-data
+  calibration figures from the real run (6624307): ~13 kB/loc / ~4.5x the
+  default / a `cluster_bytes_per_loc` of ~14000 (was ~10 kB/~3x/~10000).
+  (`picasso_workflow/resource_estimation.py`, `config_template.yaml`)
+
 ### Added
 - **Resource estimator: radius-aware clustering + a density knob.** The
   clustering memory term now scales with the chosen radii (`radius_xy**2 *

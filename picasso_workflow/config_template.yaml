@@ -54,7 +54,7 @@ SlurmDefault:
   memory: "50GB"
   timeout: "24:00:00"
   partition: ""          # default partition preselected in the Run tab ("" = cluster default)
-  cluster_bytes_per_loc: 3000   # "Suggest resources" RAM/loc for neighbour-graph clustering at 2xNeNA/4xNeNA; raise for consistently dense data (a 6M-loc neuron run needed ~10000)
+  cluster_bytes_per_loc: 3000   # "Suggest resources" RAM/loc for neighbour-graph clustering at 2xNeNA/4xNeNA; raise for consistently dense data (a 6M-loc neuron run needed ~14000)
 SlurmLoginNodes:
   clusterXXX: cluster001
 # SLURM partitions offered in the Run tab's Partition dropdown, per cluster
