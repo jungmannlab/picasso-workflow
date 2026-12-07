@@ -286,3 +286,55 @@ def test_cores_irrelevant_without_localize():
     without = re_.estimate_resources(cores=None, **base).memory_gb
     with_cores = re_.estimate_resources(cores=48, **base).memory_gb
     assert without == with_cores
+
+
+def test_peak_is_max_not_sum_across_modules():
+    # localize (cores-scaled) and hdbscan (loc-scaled) run sequentially, so the
+    # peak is the resident table + the LARGER transient, not their sum.
+    est = re_.estimate_resources(
+        _single("load_dataset_movie", "localize", "hdbscan"),
+        [],
+        channel_locs=[5_200_000],
+        cores=12,
+        default_memory_gb=4,
+    )
+    # 4 base + 6.24 resident + max(72 localize, 19.76 hdbscan) = 82.24 -> 84
+    # (a sum model would give ~104).
+    assert est.memory_gb == 84
+
+
+def test_peak_driver_named_in_notes():
+    est = re_.estimate_resources(
+        _single("load_dataset_movie", "localize"),
+        [],
+        channel_locs=[0],
+        cores=8,
+        default_memory_gb=4,
+    )
+    assert any("Peak driven by" in n and "localize" in n for n in est.notes)
+
+
+def test_clustering_emits_density_caveat():
+    est = re_.estimate_resources(
+        _single("load_dataset_localizations", "smlm_clusterer"),
+        [],
+        channel_locs=[5_200_000],
+        default_memory_gb=4,
+    )
+    assert any("density" in n.lower() for n in est.notes)
+
+
+def test_picasso_twins_classified_like_legacy():
+    def mem(mod):
+        return re_.estimate_resources(
+            _single("load_dataset_localizations", mod),
+            [],
+            channel_locs=[5_200_000],
+            default_memory_gb=4,
+        ).memory_gb
+
+    # neighbour-graph twins == the legacy clustering figure (20)
+    assert mem("picasso_smlm_cluster") == mem("smlm_clusterer") == 20
+    assert mem("picasso_density") == 20
+    # heavy twin == the legacy hdbscan figure (32)
+    assert mem("picasso_hdbscan") == mem("hdbscan") == 32
