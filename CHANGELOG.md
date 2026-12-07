@@ -10,107 +10,66 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
-### Fixed
-- **Resource estimator (review follow-up):** the radius-aware clustering term
-  no longer scales the estimate *below* the baseline for small radii -- it is
-  floored at 1.0 so a smaller radius never under-provisions (density, the
-  dominant unknown, may already exceed the default). Corrected the dense-data
-  calibration figures from the real run (6624307): ~13 kB/loc / ~4.5x the
-  default / a `cluster_bytes_per_loc` of ~14000 (was ~10 kB/~3x/~10000).
-  (`picasso_workflow/resource_estimation.py`, `config_template.yaml`)
-
-### Added
-- **Resource estimator: radius-aware clustering + a density knob.** The
-  clustering memory term now scales with the chosen radii (`radius_xy**2 *
-  radius_z`) when they are `xNeNA` references, anchored to the 2xNeNA/4xNeNA
-  calibration -- so e.g. 3x/6x radii correctly estimate ~3.4x more than 2x/4x.
-  And `SlurmDefault.cluster_bytes_per_loc` (default 3000) lets a lab with
-  consistently dense data raise the neighbour-graph bytes/loc (a 6M-loc neuron
-  run needed ~10000); the near-quadratic factor scales with it. Absolute-nm /
-  per-channel radii fall back to the flat factor. (`resource_estimation.py`,
-  `manual_to_workflow.py`, `config_template.yaml`)
-
-### Changed
-- **Resource estimator now models memory per module and suggests the peak.**
-  Each module gets a transient working-set estimate on top of the always-
-  resident localization table; because modules run sequentially, the workflow
-  memory is `resident + max(transient)` (the hungriest module), not a sum of
-  terms. Classes cover identify/localize (parallel fit, core-scaled),
-  render/FRC (full-FOV image), neighbour-graph clustering and near-quadratic
-  clustering -- including the `picasso_*` twins -- with everything else a
-  pass-through. The notes now name the driving module, and warn that
-  clustering memory is density-dependent -- the caveat is quantified from a real
-  run (a 6M-loc synaptic-neuron clustering peaked at ~90 GB, ~3x the generic
-  factor), which is deliberately not raised to avoid over-provisioning sparse
-  data. (`picasso_workflow/resource_estimation.py`)
-
-### Added
-- **Resource estimator now accounts for the parallel identify/localize stage.**
-  It previously sized memory only from the localization count, so a workflow
-  that starts from a raw movie (no loc files yet -> count 0) floored at the
-  config default and could OOM in `localize` on a large movie. A new term adds
-  `cores x ~4 GB` (scaled by FOV) for `identify` / `localize` /
-  `picasso_localize`, wired through `estimate_resources_for_paths` from the
-  `SlurmDefault.cores`. The 4 GB/worker figure is calibrated against SLURM job
-  6610097 (MaxRSS ~50 GB at 12 cores, ~6M localizations).
-  (`picasso_workflow/resource_estimation.py`,
-  `picasso_workflow/manual_to_workflow.py`)
-
-### Fixed
-- **Confluence report labels corrected for the nm change:** the `link_locs`
-  report labelled `Maximum Distance` as `[px]` (now `[nm]`), the `density`
-  report's `Radius` had no unit (now `nm`), and the `dbscan` report now also
-  shows `radius_z`. (`picasso_workflow/confluence.py`)
-- **Manual→Workflow wizard now emits `density.radius` / `link_locs.d_max` in nm**
-  to match their nm unification (see *Changed* below). The wizard had converted
-  the manual nm values to camera pixels (`_px`) for the old px convention; with
-  the modules now nm, that produced a value ~`pixelsize`× too small. picasso-1.0
-  manual keys (`Radius (nm)`, `Max. distance (nm)`) now pass through unchanged,
-  and legacy px keys (`Radius`, `Maximum Distance`) are converted px→nm to keep
-  the same physical size. (`picasso_workflow/manual_to_workflow.py`)
-
-### Changed
-- **Parameter docs updated to match the nm/`radius_z` changes:** the `dbscan`
-  GUI schema and `AbstractModuleCollection` contract now document the optional
-  3D `radius_z` (nm); the `link_locs` `d_max` is documented as nm (was px); the
-  `density` radius notes nm. (`picasso_workflow/gui.py`, `picasso_workflow/util.py`)
+## [0.9.0] - 2026-12-07
 
 ### Added
 - **The `dbscan` module supports a 3D `radius_z` (nm).** Previously it clustered
-  isotropically (one `radius` in x, y and z), which under-clusters 3D data
-  (e.g. after `zfit`) along z, where astigmatism precision is ~2–3× worse than
-  in xy. A new optional `radius_z` (nm) is forwarded to picasso's
-  `clusterer.dbscan` (which scales z accordingly), giving an ellipsoidal
-  neighbourhood. Absent → unchanged isotropic behaviour. This brings the legacy
-  `dbscan` module in line with picasso's `clusterer.dbscan` signature and the
-  `picasso_dbscan` native module, which already expose `radius_z`. Note: this
-  is a *correctness* knob, not a performance one — `dbscan` wraps sklearn DBSCAN
-  and does not scale to millions of localizations regardless of `radius_z`; for
-  large data use `smlm_clusterer` / `picasso_smlm_cluster` (KDTree, O(n)).
+  isotropically (one `radius` in x, y and z), which under-clusters 3D data (e.g.
+  after `zfit`), where astigmatism precision is ~2-3x worse in z than xy. An
+  optional `radius_z` (nm) is forwarded to picasso's `clusterer.dbscan`
+  (ellipsoidal neighbourhood); absent -> unchanged isotropic behaviour. This is a
+  correctness knob, not a performance one -- `dbscan` wraps sklearn DBSCAN and
+  does not scale to millions of localizations; for large data use
+  `smlm_clusterer` / `picasso_smlm_cluster` (KDTree, O(n)).
   (`picasso_workflow/analyse.py`)
+- **Module-aware SLURM memory estimation for the "Suggest resources" button.**
+  The estimator sizes each module's working set and suggests the peak -- the
+  resident localization table plus the single hungriest module, since modules
+  run sequentially (not the sum). Terms cover the core-scaled `identify` /
+  `localize` stage, full-FOV `render`, and neighbour-graph / near-quadratic
+  clustering (including the `picasso_*` twins). The clustering estimate scales
+  up with the chosen radii (`radius_xy**2 * radius_z`) and is tunable per site
+  via `SlurmDefault.cluster_bytes_per_loc` for consistently dense data; the
+  notes name the driving module and warn that clustering memory is
+  density-dependent. The per-worker and clustering figures are calibrated
+  against real `sacct MaxRSS`. (`picasso_workflow/resource_estimation.py`,
+  `picasso_workflow/manual_to_workflow.py`,
+  `picasso_workflow/config_template.yaml`)
 
 ### Changed
 - **`density` and `link_locs` radii are now in nanometres**, aligning their
   length unit with `dbscan` / `smlm_clusterer` (all nm). Previously
   `density.radius` and `link_locs.d_max` were multiplied by the pixel size
-  internally (a picasso-0.11→1.0 back-compat shim treating the value as camera
+  internally (a picasso-0.11->1.0 back-compat shim treating the value as camera
   pixels). **Breaking for templates still passing pixels:** multiply the old
   value by the pixel size to keep the same physical radius.
   (`picasso_workflow/analyse.py`)
+- **Parameter documentation updated for the nm / `radius_z` changes:** the
+  `dbscan` GUI schema and `AbstractModuleCollection` contract document the
+  optional 3D `radius_z` (nm); `link_locs` `d_max` and `density` radius are
+  documented as nm. (`picasso_workflow/gui.py`, `picasso_workflow/util.py`)
 
 ### Deprecated
 - **Legacy single-dataset modules with a picasso-native twin now log a
   deprecation warning** naming the `picasso_*` replacement when they run
-  (`dbscan`→`picasso_dbscan`, `hdbscan`→`picasso_hdbscan`,
-  `smlm_clusterer`→`picasso_smlm_cluster`, `density`→`picasso_density`,
-  `link_locs`→`picasso_link`, `nneighbor`→`picasso_nneighbor`,
-  `zfit`→`picasso_zfit`, `undrift_aim`→`picasso_undrift_aim`,
-  `undrift_rcc`→`picasso_undrift_rcc`). The legacy modules still run. Modules
-  without a clean 1:1 native twin (e.g. the custom centre-of-mass `render`,
-  the iterative `align_channels`) are intentionally not deprecated. Note
-  `dbscan` (sklearn DBSCAN) does not scale to millions of localizations;
-  `smlm_clusterer` / `picasso_smlm_cluster` (KDTree, O(n), native 3D) is the
-  scalable alternative. (`picasso_workflow/workflow.py`)
+  (`dbscan`->`picasso_dbscan`, `hdbscan`->`picasso_hdbscan`,
+  `smlm_clusterer`->`picasso_smlm_cluster`, `density`->`picasso_density`,
+  `link_locs`->`picasso_link`, `nneighbor`->`picasso_nneighbor`,
+  `zfit`->`picasso_zfit`, `undrift_aim`->`picasso_undrift_aim`,
+  `undrift_rcc`->`picasso_undrift_rcc`). The legacy modules still run; those
+  without a clean 1:1 native twin (e.g. the custom `render`, `align_channels`)
+  are intentionally not deprecated. (`picasso_workflow/workflow.py`)
+
+### Fixed
+- **Manual->Workflow wizard now emits `density.radius` / `link_locs.d_max` in
+  nm** to match the nm unification. It had converted the manual nm values to
+  camera pixels for the old convention, producing a value ~`pixelsize`x too
+  small; picasso-1.0 keys now pass through, legacy px keys convert px->nm.
+  (`picasso_workflow/manual_to_workflow.py`)
+- **Confluence report labels corrected for the nm change:** the `link_locs`
+  report labelled `Maximum Distance` as `[px]` (now `[nm]`), the `density`
+  report's `Radius` had no unit (now `nm`), and the `dbscan` report now also
+  shows `radius_z`. (`picasso_workflow/confluence.py`)
 
 ## [0.8.21] - 2026-12-04
 
