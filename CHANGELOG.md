@@ -10,6 +10,18 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Changed
+- **Resource estimator now models memory per module and suggests the peak.**
+  Each module gets a transient working-set estimate on top of the always-
+  resident localization table; because modules run sequentially, the workflow
+  memory is `resident + max(transient)` (the hungriest module), not a sum of
+  terms. Classes cover identify/localize (parallel fit, core-scaled),
+  render/FRC (full-FOV image), neighbour-graph clustering and near-quadratic
+  clustering -- including the `picasso_*` twins -- with everything else a
+  pass-through. The notes now name the driving module, and warn that
+  clustering memory is density-dependent (dense data can exceed the estimate).
+  (`picasso_workflow/resource_estimation.py`)
+
 ### Added
 - **Resource estimator now accounts for the parallel identify/localize stage.**
   It previously sized memory only from the localization count, so a workflow
