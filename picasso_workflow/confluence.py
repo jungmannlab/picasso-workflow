@@ -2486,7 +2486,7 @@ class ConfluenceReporter(AbstractModuleCollection):
         <ul><li>Start Time: {results['start time']}</li>
         <li>Duration: {results["duration"] // 60:.0f} min
         {(results["duration"] % 60):.02f} s</li>
-        <li>Radius: {parameters.get('radius')}</li>
+        <li>Radius: {parameters.get('radius')} nm</li>
         </ul>"""
 
         text += """
@@ -2529,6 +2529,7 @@ class ConfluenceReporter(AbstractModuleCollection):
         Summary:
         <ul>
         <li>Radius: {parameters.get('radius'):.2f} nm</li>
+        <li>radius_z: {parameters.get('radius_z')} (nm; None = isotropic)</li>
         <li>min_samples: {parameters.get('min_samples')}</li>
         <li>Duration: {results["duration"] // 60:.0f} min
         {(results["duration"] % 60):.2f} s</li>
@@ -5263,7 +5264,7 @@ class ConfluenceReporter(AbstractModuleCollection):
         <li>Start Time: {results['start time']}</li>
         <li>Duration: {results["duration"] // 60:.0f} min
         {(results["duration"] % 60):.02f} s</li>
-        <li>Maximum Distance [px]: {parameters["d_max"]}</li>
+        <li>Maximum Distance [nm]: {parameters["d_max"]}</li>
         <li>Maximum transient dark time: {parameters["tolerance"]}</li>
         </ul>"""
         text += """

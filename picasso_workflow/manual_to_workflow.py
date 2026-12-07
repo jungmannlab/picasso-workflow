@@ -353,6 +353,8 @@ def estimate_resources_for_paths(
         pixelsize=pixelsize,
         is_aggregation=is_aggregation,
         n_channels=n_channels,
+        cores=sd.get("cores"),
+        cluster_bytes_per_loc=sd.get("cluster_bytes_per_loc"),
         default_memory_gb=resource_estimation.parse_mem_gb(
             sd.get("memory", "4GB")
         ),
@@ -839,6 +841,11 @@ def _px(value_nm, pixelsize):
     return float(value_nm) / float(pixelsize)
 
 
+def _nm(value_px, pixelsize):
+    """Convert a camera-pixel value to nm."""
+    return float(value_px) * float(pixelsize)
+
+
 def _radius_value(step):
     """Return ``(value, unit)`` for a clusterer ``Radius (<unit>)`` key.
 
@@ -947,14 +954,15 @@ def _extract_undrift_aim(step, pixelsize):
 
 
 def _extract_link(step, pixelsize):
-    # native link_locs: d_max in camera pixels, tolerance in frames. picasso
-    # >=1.0 records "Max. distance (nm)" (nm) / "Max. transient dark frames";
-    # older files used "Maximum Distance" (px) / "Maximum Transient Dark Time".
+    # native link_locs: d_max in nm, tolerance in frames. picasso >=1.0 records
+    # "Max. distance (nm)" (nm) / "Max. transient dark frames" -- passed through;
+    # older files used "Maximum Distance" (px) / "Maximum Transient Dark Time",
+    # so the px value is converted to nm to keep the same physical distance.
     params = {}
     if "Max. distance (nm)" in step:
-        params["d_max"] = _px(step["Max. distance (nm)"], pixelsize)
+        params["d_max"] = step["Max. distance (nm)"]
     elif "Maximum Distance" in step:
-        params["d_max"] = step["Maximum Distance"]
+        params["d_max"] = _nm(step["Maximum Distance"], pixelsize)
     if "Max. transient dark frames" in step:
         params["tolerance"] = step["Max. transient dark frames"]
     elif "Maximum Transient Dark Time" in step:
@@ -963,13 +971,14 @@ def _extract_link(step, pixelsize):
 
 
 def _extract_density(step, pixelsize):
-    # native density: radius in camera pixels. picasso >=1.0 records it under
-    # "Radius (nm)" (nm); older files used "Radius" (already px).
+    # native density: radius in nm. picasso >=1.0 records it under "Radius (nm)"
+    # (nm) -- passed through; older files used "Radius" (px), so the px value is
+    # converted to nm to keep the same physical radius.
     params = {}
     if "Radius (nm)" in step:
-        params["radius"] = _px(step["Radius (nm)"], pixelsize)
+        params["radius"] = step["Radius (nm)"]
     elif "Radius" in step:
-        params["radius"] = step["Radius"]
+        params["radius"] = _nm(step["Radius"], pixelsize)
     return params
 
 

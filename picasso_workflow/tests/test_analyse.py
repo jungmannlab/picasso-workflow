@@ -1163,6 +1163,7 @@ class TestAnalyseModules(unittest.TestCase):
 
         parameters = {
             "radius": 5,
+            "radius_z": 25.0,  # 3D: separate z search radius (nm)
             "min_density": 0.3,
             "min_samples": 3,
             "min_locs": 8,
@@ -1172,6 +1173,8 @@ class TestAnalyseModules(unittest.TestCase):
         # logger.debug(f'parameters: {parameters}')
         logger.debug(f"results: {results}")
         assert results["duration"] > -1
+        # radius_z is forwarded to picasso for anisotropic 3D clustering
+        assert mock_dbscan.call_args.kwargs.get("radius_z") == 25.0
 
         shutil.rmtree(os.path.join(self.results_folder, "00_dbscan"))
 

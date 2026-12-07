@@ -22,12 +22,12 @@ return shape each exercises):
   * ``identify``        -- movie -> spots via IdentificationParameters/NetGradient
   * ``picasso_localize``-- movie -> nm coordinates (identify + fit; px->nm output)
   * ``dbscan``          -- AutoPicasso, radius already in nm (passed through)
-  * ``picasso_dbscan``  -- picasso_set, radius in camera pixels (* pixelsize)
+  * ``picasso_dbscan``  -- picasso_set, radius in nm (passed through)
   * ``smlm_clusterer``  -- AutoPicasso, radius in nm
   * ``picasso_g5m``     -- return (centers, info, clustered); asynch -> parallel
-  * ``link_locs``       -- AutoPicasso, d_max in camera pixels (* pixelsize)
+  * ``link_locs``       -- AutoPicasso, d_max in nm (passed through)
   * ``summarize_dataset`` (NeNA) -- precision in nm (oracle vs. postprocess.nena)
-  * ``density``         -- AutoPicasso, radius in camera pixels (* pixelsize)
+  * ``density``         -- AutoPicasso, radius in nm (passed through)
   * ``picasso_pair_correlation`` -- bin_size/r_max camera pixels -> nm (oracle)
   * ``picasso_frc``     -- FRC viewport = FOV in nm; finite nm resolution
   * ``picasso_mask_locs``-- mask_locs 4-tuple; generate_image nm blur
@@ -259,7 +259,7 @@ class TestClusteringIntegration(PicassoIntegrationBase):
 
 class TestLinkIntegration(PicassoIntegrationBase):
     def test_link_locs_merges_within_nm(self):
-        """AutoPicasso.link_locs: d_max is camera pixels, r_max = d_max*px nm.
+        """AutoPicasso.link_locs: d_max is in nm, passed straight to r_max.
 
         Two emitters, each detected in 8 consecutive frames at a fixed spot
         (3 nm jitter). A 50 nm link distance merges each emitter's detections
@@ -275,10 +275,8 @@ class TestLinkIntegration(PicassoIntegrationBase):
                 )
         ap = self._ap_with(_locs_frame(records, frames=1000))
         self.assertEqual(len(ap.locs), 16)
-        _, _results = ap.link_locs(
-            0, {"d_max": 50.0 / PIXELSIZE, "tolerance": 1}
-        )
-        # 50 nm (= 50/pixelsize px * pixelsize) links each emitter's run.
+        _, _results = ap.link_locs(0, {"d_max": 50.0, "tolerance": 1})
+        # 50 nm links each emitter's run of detections into one event.
         self.assertEqual(len(ap.locs), 2)
 
 
@@ -319,18 +317,18 @@ class TestNenaIntegration(PicassoIntegrationBase):
 
 
 class TestDensityIntegration(PicassoIntegrationBase):
-    def test_density_radius_is_camera_pixels(self):
-        """AutoPicasso.density: radius is camera pixels (x pixelsize -> nm).
+    def test_density_radius_is_nm(self):
+        """AutoPicasso.density: radius is in nm, passed straight through.
 
         Oracle: the per-loc density the module computes equals a direct
-        compute_local_density at the physical nm radius (config px * pixelsize).
-        A dropped conversion would change every density value.
+        compute_local_density at the same nm radius. A reintroduced pixel
+        conversion would change every density value.
         """
         locs = _planted_clusters(n_clusters=5, seed=1)
         ap = self._ap_with(locs.copy())
-        radius_px = 30.0 / PIXELSIZE  # -> 30 nm physical
+        radius_nm = 30.0
         before_cols = set(ap.locs.columns)
-        _, _results = ap.density(0, {"radius": radius_px})
+        _, _results = ap.density(0, {"radius": radius_nm})
 
         added = set(ap.locs.columns) - before_cols
         self.assertEqual(
@@ -339,7 +337,7 @@ class TestDensityIntegration(PicassoIntegrationBase):
         density_col = added.pop()
 
         direct, _dinfo = postprocess.compute_local_density(
-            locs.copy(), _info(), radius=radius_px * PIXELSIZE
+            locs.copy(), _info(), radius=radius_nm
         )
         np.testing.assert_allclose(
             ap.locs[density_col].to_numpy(),
