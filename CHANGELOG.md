@@ -19,8 +19,10 @@ This file was started after v0.5.6; earlier history is in the git log.
   render/FRC (full-FOV image), neighbour-graph clustering and near-quadratic
   clustering -- including the `picasso_*` twins -- with everything else a
   pass-through. The notes now name the driving module, and warn that
-  clustering memory is density-dependent (dense data can exceed the estimate).
-  (`picasso_workflow/resource_estimation.py`)
+  clustering memory is density-dependent -- the caveat is quantified from a real
+  run (a 6M-loc synaptic-neuron clustering peaked at ~90 GB, ~3x the generic
+  factor), which is deliberately not raised to avoid over-provisioning sparse
+  data. (`picasso_workflow/resource_estimation.py`)
 
 ### Added
 - **Resource estimator now accounts for the parallel identify/localize stage.**
