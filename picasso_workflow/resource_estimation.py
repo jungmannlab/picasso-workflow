@@ -76,9 +76,13 @@ _RENDER_MODULES = {"render", "picasso_render"}
 # estimate time there are usually no localization files yet (channel_locs is 0,
 # so memory would otherwise just floor at the config default and OOM in
 # identify/localize). The per-worker figure is a heuristic peak at the
-# reference FOV; calibrate against `sacct MaxRSS` from a real run if it is off.
+# reference FOV, calibrated against a real run: SLURM job 6610097 (a 3D-
+# multicolor run through localize into clustering) peaked at MaxRSS ~50 GB with
+# 12 cores and ~6M localizations, i.e. ~(50 - ~7 GB resident table) / 12 ~=
+# 3.6 GB/worker; 4 GB keeps a small headroom. Re-tune from `sacct MaxRSS` if a
+# different camera/FOV proves it off.
 _LOCALIZE_MODULES = {"identify", "localize", "picasso_localize"}
-_LOCALIZE_GB_PER_WORKER = 6.0
+_LOCALIZE_GB_PER_WORKER = 4.0
 _LOCALIZE_REF_FOV_PX = 2048 * 2048
 
 _BASE_GB = 4  # interpreter + picasso / numba + libs
