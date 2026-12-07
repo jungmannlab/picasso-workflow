@@ -10,6 +10,17 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Added
+- **Resource estimator: radius-aware clustering + a density knob.** The
+  clustering memory term now scales with the chosen radii (`radius_xy**2 *
+  radius_z`) when they are `xNeNA` references, anchored to the 2xNeNA/4xNeNA
+  calibration -- so e.g. 3x/6x radii correctly estimate ~3.4x more than 2x/4x.
+  And `SlurmDefault.cluster_bytes_per_loc` (default 3000) lets a lab with
+  consistently dense data raise the neighbour-graph bytes/loc (a 6M-loc neuron
+  run needed ~10000); the near-quadratic factor scales with it. Absolute-nm /
+  per-channel radii fall back to the flat factor. (`resource_estimation.py`,
+  `manual_to_workflow.py`, `config_template.yaml`)
+
 ### Changed
 - **Resource estimator now models memory per module and suggests the peak.**
   Each module gets a transient working-set estimate on top of the always-

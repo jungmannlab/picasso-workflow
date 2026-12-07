@@ -338,3 +338,60 @@ def test_picasso_twins_classified_like_legacy():
     assert mem("picasso_density") == 20
     # heavy twin == the legacy hdbscan figure (32)
     assert mem("picasso_hdbscan") == mem("hdbscan") == 32
+
+
+def test_cluster_radius_scaling_responds_to_radii():
+    # Clustering memory ~ radius_xy**2 * radius_z. Bigger radii -> more memory.
+    def mem(mxy, mz):
+        radius = (f"$get_previous_module_result *{mxy}", "nena, nena-nm")
+        radius_z = (f"$get_previous_module_result *{mz}", "nena, nena-nm")
+        return re_.estimate_resources(
+            [
+                ("load_dataset_localizations", {}),
+                (
+                    "smlm_clusterer",
+                    {"radius": radius, "radius_z": radius_z},
+                ),
+            ],
+            [],
+            channel_locs=[5_200_000],
+            default_memory_gb=4,
+        ).memory_gb
+
+    # 2x/4x is the reference (scale 1.0) -> same as the flat/empty-params figure
+    assert mem(2.0, 4.0) == 20
+    # 3x/6x -> (9*6)/16 = 3.375x the clustering transient -> much larger
+    assert mem(3.0, 6.0) > mem(2.0, 4.0)
+
+
+def test_cluster_radius_scale_only_for_nena_refs():
+    # An absolute-nm radius is not NeNA-relative -> no scaling (flat factor).
+    abs_nm = re_.estimate_resources(
+        [
+            ("load_dataset_localizations", {}),
+            ("smlm_clusterer", {"radius": 25.0, "radius_z": 50.0}),
+        ],
+        [],
+        channel_locs=[5_200_000],
+        default_memory_gb=4,
+    ).memory_gb
+    assert abs_nm == 20  # same as the flat/empty-params clustering figure
+
+
+def test_cluster_bytes_per_loc_config_raises_memory():
+    def mem(bpl):
+        return re_.estimate_resources(
+            _single("load_dataset_localizations", "smlm_clusterer"),
+            [],
+            channel_locs=[5_200_000],
+            cluster_bytes_per_loc=bpl,
+            default_memory_gb=4,
+        ).memory_gb
+
+    # default (None -> 3000) == 20; a dense-lab setting pushes it well up.
+    assert mem(None) == 20
+    assert mem(10000) > mem(3000) == 20
+    # garbage falls back to the default; a sub-base value clamps to the base
+    # (no clustering add-on) -> resident table only (12).
+    assert mem("nonsense") == 20
+    assert mem(100) == 12

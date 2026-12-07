@@ -27,6 +27,12 @@ _BYTES_PER_LOC_BASE = 1200
 _BYTES_PER_LOC_CLUSTER = 3000
 _BYTES_PER_LOC_HEAVY = 5000
 
+# The clustering per-loc figures above apply at a reference radius; the
+# neighbour count (hence memory) scales with the clustering radii as
+# radius_xy**2 * radius_z. The reference is 2xNeNA / 4xNeNA (the 6624307
+# calibration), expressed as ×NeNA multipliers so it is pixelsize/NeNA-free.
+_CLUSTER_RADIUS_REF_VOLUME = 2**2 * 4  # = 16
+
 # Module name -> memory class. Names match AbstractModuleCollection methods and
 # their picasso-set (``picasso_*``) twins. A module not in any class is treated
 # as a pass-through (its transient working set fits within the resident
@@ -182,14 +188,51 @@ def _render_image_bytes(fov_px, oversampling):
     return int(fov_px * oversampling**2 * 4 * _RENDER_COPIES)
 
 
-def _module_transient(name, params, n_locs, fov_px, pixelsize, cores):
+def _radius_nena_multiplier(value):
+    """The ``xNeNA`` multiplier from a clustering radius param, else ``None``.
+
+    Resolves a ``("$... *2.0", "nena, nena-nm")`` command tuple to ``2.0``.
+    Absolute-nm numbers and per-channel ``("$$map", ...)`` tuples are not
+    NeNA-relative, so they return ``None`` (no radius scaling).
+    """
+    if (
+        isinstance(value, (list, tuple))
+        and value
+        and isinstance(value[0], str)
+    ):
+        src = value[0] + (str(value[1]) if len(value) > 1 else "")
+        if "nena" in src.lower():
+            m = re.search(r"\*\s*([0-9]*\.?[0-9]+)", value[0])
+            if m:
+                return float(m.group(1))
+    return None
+
+
+def _cluster_radius_scale(params):
+    """Neighbour-count scale of a 3D clustering module's radii vs the reference.
+
+    Clustering memory ~ neighbours ~ radius_xy**2 * radius_z. When both radii are
+    ``xNeNA`` refs, returns ``(m_xy**2 * m_z) / ref``; otherwise ``1.0`` (no
+    scaling -- e.g. 2D clustering, or absolute-nm / per-channel radii).
+    """
+    m_xy = _radius_nena_multiplier(params.get("radius"))
+    m_z = _radius_nena_multiplier(params.get("radius_z"))
+    if m_xy is None or m_z is None:
+        return 1.0
+    return (m_xy**2 * m_z) / _CLUSTER_RADIUS_REF_VOLUME
+
+
+def _module_transient(
+    name, params, n_locs, fov_px, pixelsize, cores, cluster_bpl, heavy_bpl
+):
     """Extra working-set bytes a single module needs on top of the resident
     localization table, with a short label. ``(0, name)`` for pass-through
     modules.
 
     Modules run sequentially and free their transients between steps, so the
     workflow's peak is the resident table plus the single largest transient --
-    hence the caller takes the max of these, not the sum.
+    hence the caller takes the max of these, not the sum. ``cluster_bpl`` /
+    ``heavy_bpl`` are the (config-tunable) clustering bytes-per-loc factors.
     """
     if name in _LOCALIZE_MODULES:
         bytes_, workers = _localize_bytes([name], fov_px, cores)
@@ -202,21 +245,34 @@ def _module_transient(name, params, n_locs, fov_px, pixelsize, cores):
         )
     if name in _HEAVY_MODULES:
         return (
-            (_BYTES_PER_LOC_HEAVY - _BYTES_PER_LOC_BASE) * n_locs,
+            (heavy_bpl - _BYTES_PER_LOC_BASE) * n_locs,
             f"{name} (near-quadratic clustering)",
         )
     if name in _CLUSTER_MODULES:
-        return (
-            (_BYTES_PER_LOC_CLUSTER - _BYTES_PER_LOC_BASE) * n_locs,
-            f"{name} (neighbour-graph clustering)",
+        bytes_ = int(
+            (cluster_bpl - _BYTES_PER_LOC_BASE)
+            * n_locs
+            * _cluster_radius_scale(params)
         )
+        return bytes_, f"{name} (neighbour-graph clustering)"
     return 0, name
 
 
-def _peak_transient(modules, n_locs, fov_px, pixelsize, cores):
+def _peak_transient(
+    modules, n_locs, fov_px, pixelsize, cores, cluster_bpl, heavy_bpl
+):
     """Largest module transient over ``modules``, as ``(bytes, label)``."""
     transients = [
-        _module_transient(name, params, n_locs, fov_px, pixelsize, cores)
+        _module_transient(
+            name,
+            params,
+            n_locs,
+            fov_px,
+            pixelsize,
+            cores,
+            cluster_bpl,
+            heavy_bpl,
+        )
         for name, params in _iter_modules(modules)
     ]
     return max(transients, key=lambda t: t[0], default=(0, None))
@@ -258,6 +314,7 @@ def estimate_resources(
     is_aggregation=None,
     n_channels=None,
     cores=None,
+    cluster_bytes_per_loc=None,
     default_memory_gb=4.0,
     default_nodes=1,
     default_gpus=0,
@@ -286,6 +343,12 @@ def estimate_resources(
     cores : int, optional
         CPUs per task (parallel fit/identify workers), for the identify/
         localize memory term. None/0 -> assume a single worker.
+    cluster_bytes_per_loc : int, optional
+        Working-set bytes per localization for neighbour-graph clustering, at the
+        reference radii (2xNeNA / 4xNeNA). None -> the default (``3000``). Raise
+        for consistently dense data (a 6M-loc neuron run needed ~10000). The
+        clustering estimate additionally scales with the chosen radii as
+        ``radius_xy**2 * radius_z`` when those are ``xNeNA`` references.
     default_memory_gb, default_nodes, default_gpus : numbers
         Current config defaults; the suggestion never drops below them.
 
@@ -308,15 +371,41 @@ def estimate_resources(
     # between steps, so the peak is the MAX module transient, not the sum.
     max_locs = max(channel_locs, default=0)
     total_locs = sum(channel_locs)
+    try:
+        cluster_bpl = (
+            int(cluster_bytes_per_loc)
+            if cluster_bytes_per_loc
+            else _BYTES_PER_LOC_CLUSTER
+        )
+    except (TypeError, ValueError):
+        cluster_bpl = _BYTES_PER_LOC_CLUSTER
+    cluster_bpl = max(cluster_bpl, _BYTES_PER_LOC_BASE)
+    # Keep near-quadratic modules heavier than neighbour-graph ones, scaling
+    # with the (tunable) clustering factor.
+    heavy_bpl = int(
+        cluster_bpl * _BYTES_PER_LOC_HEAVY / _BYTES_PER_LOC_CLUSTER
+    )
     single_t, single_driver = _peak_transient(
-        single_modules, max_locs, fov_px, pixelsize, cores
+        single_modules,
+        max_locs,
+        fov_px,
+        pixelsize,
+        cores,
+        cluster_bpl,
+        heavy_bpl,
     )
     single_bytes = _BYTES_PER_LOC_BASE * max_locs + single_t
 
     # The aggregation rank loads every channel's saved localizations together.
     if is_aggregation:
         agg_t, agg_driver = _peak_transient(
-            agg_modules, total_locs, fov_px, pixelsize, cores
+            agg_modules,
+            total_locs,
+            fov_px,
+            pixelsize,
+            cores,
+            cluster_bpl,
+            heavy_bpl,
         )
         agg_bytes = _BYTES_PER_LOC_BASE * total_locs + agg_t
     else:
@@ -358,8 +447,9 @@ def estimate_resources(
             "Clustering memory scales with localization *density* (neighbour "
             "count), which cannot be known ahead of time, and dense data can "
             "exceed this estimate several-fold -- a 6M-loc synaptic-neuron run "
-            "peaked near ~90 GB (~10 kB/loc, ~3x this factor). Budget "
-            "generously, or link localizations first to thin the neighbours."
+            "peaked near ~90 GB (~10 kB/loc, ~3x the default factor). Raise "
+            "`SlurmDefault.cluster_bytes_per_loc` (e.g. ~10000) for consistently "
+            "dense data, or link localizations first to thin the neighbours."
         )
     if driver and "parallel fit" in driver:
         notes.append(
