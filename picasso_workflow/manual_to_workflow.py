@@ -354,6 +354,7 @@ def estimate_resources_for_paths(
         is_aggregation=is_aggregation,
         n_channels=n_channels,
         cores=sd.get("cores"),
+        cluster_bytes_per_loc=sd.get("cluster_bytes_per_loc"),
         default_memory_gb=resource_estimation.parse_mem_gb(
             sd.get("memory", "4GB")
         ),
