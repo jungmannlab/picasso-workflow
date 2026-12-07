@@ -362,6 +362,9 @@ def test_cluster_radius_scaling_responds_to_radii():
     assert mem(2.0, 4.0) == 20
     # 3x/6x -> (9*6)/16 = 3.375x the clustering transient -> much larger
     assert mem(3.0, 6.0) > mem(2.0, 4.0)
+    # Smaller-than-reference radii FLOOR at 1.0 -- an estimator must not
+    # under-provision, so the radius term never scales the estimate *down*.
+    assert mem(1.0, 2.0) == mem(2.0, 4.0) == 20
 
 
 def test_cluster_radius_scale_only_for_nena_refs():

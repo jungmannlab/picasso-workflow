@@ -44,10 +44,11 @@ _CLUSTER_RADIUS_REF_VOLUME = 2**2 * 4  # = 16
 # density-dependent, so the per-loc figure is a heuristic lower bound for
 # typical (sparse) data; dense data has far more neighbours. Calibration: SLURM
 # job 6624307 (6M locs, radius 2xNeNA / radius_z 4xNeNA synaptic-neuron data)
-# peaked at MaxRSS ~89 GB, i.e. ~10 kB/loc for the clustering transient -- ~3x
-# this factor. It is deliberately NOT raised to that: sparse origami clustering
-# is far lighter and would be badly over-provisioned. The caveat note (emitted
-# when one of these drives the peak) flags the dense tail instead.
+# peaked at MaxRSS ~89 GB; net of the ~4 GB base and ~7 GB resident table that
+# is ~13 kB/loc for the clustering transient -- ~4.5x this factor (a knob value
+# of ~14000). It is deliberately NOT raised to that: sparse origami clustering
+# is far lighter and would be badly over-provisioned. Dense labs set
+# cluster_bytes_per_loc instead; the caveat note flags the dense tail.
 _CLUSTER_MODULES = {
     "density",
     "dbscan",
@@ -214,12 +215,17 @@ def _cluster_radius_scale(params):
     Clustering memory ~ neighbours ~ radius_xy**2 * radius_z. When both radii are
     ``xNeNA`` refs, returns ``(m_xy**2 * m_z) / ref``; otherwise ``1.0`` (no
     scaling -- e.g. 2D clustering, or absolute-nm / per-channel radii).
+
+    Floored at 1.0: larger radii scale the estimate up, but smaller ones do not
+    scale it *down* below the reference default -- an estimator must not
+    under-provision (density, the dominant unknown, could already exceed the
+    default), so the radius term only ever adds headroom.
     """
     m_xy = _radius_nena_multiplier(params.get("radius"))
     m_z = _radius_nena_multiplier(params.get("radius_z"))
     if m_xy is None or m_z is None:
         return 1.0
-    return (m_xy**2 * m_z) / _CLUSTER_RADIUS_REF_VOLUME
+    return max(1.0, (m_xy**2 * m_z) / _CLUSTER_RADIUS_REF_VOLUME)
 
 
 def _module_transient(
@@ -346,8 +352,8 @@ def estimate_resources(
     cluster_bytes_per_loc : int, optional
         Working-set bytes per localization for neighbour-graph clustering, at the
         reference radii (2xNeNA / 4xNeNA). None -> the default (``3000``). Raise
-        for consistently dense data (a 6M-loc neuron run needed ~10000). The
-        clustering estimate additionally scales with the chosen radii as
+        for consistently dense data (a 6M-loc neuron run needed ~14000). The
+        clustering estimate additionally scales *up* with the chosen radii as
         ``radius_xy**2 * radius_z`` when those are ``xNeNA`` references.
     default_memory_gb, default_nodes, default_gpus : numbers
         Current config defaults; the suggestion never drops below them.
@@ -447,8 +453,8 @@ def estimate_resources(
             "Clustering memory scales with localization *density* (neighbour "
             "count), which cannot be known ahead of time, and dense data can "
             "exceed this estimate several-fold -- a 6M-loc synaptic-neuron run "
-            "peaked near ~90 GB (~10 kB/loc, ~3x the default factor). Raise "
-            "`SlurmDefault.cluster_bytes_per_loc` (e.g. ~10000) for consistently "
+            "peaked near ~90 GB (~13 kB/loc, ~4.5x the default factor). Raise "
+            "`SlurmDefault.cluster_bytes_per_loc` (e.g. ~14000) for consistently "
             "dense data, or link localizations first to thin the neighbours."
         )
     if driver and "parallel fit" in driver:
