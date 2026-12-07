@@ -27,10 +27,11 @@ This file was started after v0.5.6; earlier history is in the git log.
   It previously sized memory only from the localization count, so a workflow
   that starts from a raw movie (no loc files yet -> count 0) floored at the
   config default and could OOM in `localize` on a large movie. A new term adds
-  `cores x ~6 GB` (scaled by FOV) for `identify` / `localize` /
+  `cores x ~4 GB` (scaled by FOV) for `identify` / `localize` /
   `picasso_localize`, wired through `estimate_resources_for_paths` from the
-  `SlurmDefault.cores`. The per-worker figure is a heuristic (calibrate against
-  `sacct MaxRSS`). (`picasso_workflow/resource_estimation.py`,
+  `SlurmDefault.cores`. The 4 GB/worker figure is calibrated against SLURM job
+  6610097 (MaxRSS ~50 GB at 12 cores, ~6M localizations).
+  (`picasso_workflow/resource_estimation.py`,
   `picasso_workflow/manual_to_workflow.py`)
 
 ### Fixed

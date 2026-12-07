@@ -232,8 +232,8 @@ def test_localize_stage_raises_memory_on_movie_input():
         default_memory_gb=4,
     )
     assert loc.memory_gb > no_loc.memory_gb
-    # 4 GB base + 12 workers * 6 GB (FOV unknown -> scale 1.0) = 76
-    assert loc.memory_gb == 76
+    # 4 GB base + 12 workers * 4 GB (FOV unknown -> scale 1.0) = 52
+    assert loc.memory_gb == 52
 
 
 def test_localize_memory_scales_with_cores():
@@ -298,9 +298,9 @@ def test_peak_is_max_not_sum_across_modules():
         cores=12,
         default_memory_gb=4,
     )
-    # 4 base + 6.24 resident + max(72 localize, 19.76 hdbscan) = 82.24 -> 84
-    # (a sum model would give ~104).
-    assert est.memory_gb == 84
+    # 4 base + 6.24 resident + max(48 localize, 19.76 hdbscan) = 58.24 -> 60
+    # (a sum model would give ~78).
+    assert est.memory_gb == 60
 
 
 def test_peak_driver_named_in_notes():
