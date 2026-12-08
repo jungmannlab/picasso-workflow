@@ -10,6 +10,12 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Fixed
+- **`picasso_pick_fiducials` now warns when no fiducials are found** instead of
+  silently writing an empty file (which would make a downstream
+  `undrift_from_picked` / `align_channels` fail cryptically) -- parity with
+  `find_gold`. (`picasso_workflow/picasso_set/analyse_picks.py`)
+
 ### Added
 - **New `picasso_pick_fiducials` module** -- the picasso-native analogue of
   `find_gold`. Wraps `picasso.imageprocess.find_fiducials` (Render > Tools >

@@ -221,6 +221,13 @@ class PicassoSetPicksMixin:
             f"picasso_pick_fiducials: {len(picks)} fiducial(s) "
             f"(detection box {box:.0f} nm)."
         )
+        if len(picks) == 0:
+            logger.warning(
+                "picasso_pick_fiducials: no fiducial markers found. The saved "
+                "fiducials file is empty, so a downstream undrift_from_picked / "
+                "align_channels that consumes it will have nothing to work "
+                "with (consider skipping those steps or tuning the data)."
+            )
 
         # Fiducial locs = those within a circle of radius box/2 of any marker
         # (the same Circle/pick_size=box region find_fiducials uses). Slicing

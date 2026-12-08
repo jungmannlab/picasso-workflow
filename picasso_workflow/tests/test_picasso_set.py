@@ -1105,6 +1105,23 @@ class TestPicassoSetModules(unittest.TestCase):
         self.assertEqual(1, len(self.ap.locs))
         self.assertEqual(1000.0, float(self.ap.locs["x"].iloc[0]))
 
+    @patch("picasso_workflow.picasso_set.analyse_picks.io.save_locs")
+    @patch(
+        "picasso_workflow.picasso_set.analyse_picks."
+        "imageprocess.find_fiducials"
+    )
+    def test_picasso_pick_fiducials_none_found(self, mock_ff, mock_save):
+        # no fiducials -> empty fiducials file, all locs stay non-fiducial,
+        # self.locs untouched (and the module warns rather than crashing).
+        n_in = len(self.ap.locs)
+        mock_ff.return_value = ([], 900.0)
+        _params, results = self.ap.picasso_pick_fiducials(0, {})
+        self.assertEqual(0, results["n_fiducials"])
+        saved = {c.args[0]: c.args[1] for c in mock_save.call_args_list}
+        self.assertEqual(0, len(saved[results["filepath_fiducials"]]))
+        self.assertEqual(n_in, len(saved[results["filepath_nonfiducials"]]))
+        self.assertEqual(n_in, len(self.ap.locs))
+
     @patch(
         "picasso_workflow.picasso_set.analyse_picks."
         "postprocess.remove_locs_in_picks"
