@@ -1090,6 +1090,19 @@ _SPECS = [
         params=PICASSO_SET_PARAMS["picasso_pick_similar"],
     ),
     _s(
+        # Native analogue of find_gold: find fiducial markers and save their
+        # localizations (consumable by undrift_from_picked / align_channels).
+        "picasso_pick_fiducials",
+        requires=["locs"],
+        provides=["picks"],
+        relation=W,
+        picasso_symbol="picasso.imageprocess.find_fiducials",
+        scopes=_SINGLE,
+        summary=PICASSO_SET_SUMMARIES["picasso_pick_fiducials"],
+        module_set="picasso",
+        params=PICASSO_SET_PARAMS["picasso_pick_fiducials"],
+    ),
+    _s(
         "picasso_remove_locs_in_picks",
         requires=["locs"],
         optional=["picks"],

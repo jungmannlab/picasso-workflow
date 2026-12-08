@@ -10,6 +10,18 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Added
+- **New `picasso_pick_fiducials` module** -- the picasso-native analogue of
+  `find_gold`. Wraps `picasso.imageprocess.find_fiducials` (Render > Tools >
+  Pick Fiducials): renders the localizations, detects the dense persistent
+  regions fiducial markers produce, and saves the fiducial localizations to an
+  hdf5 that `undrift_from_picked` / `align_channels` can consume as picked-locs
+  (plus a non-fiducial file, and an optional `remove` to keep only the
+  non-fiducial locs). Unlike `find_gold`'s blinking-kinetics picker this is
+  image-density-based, so the two may select somewhat different markers -- it
+  is offered alongside `find_gold`, not as a replacement.
+  (`picasso_workflow/picasso_set/analyse_picks.py`, `params.py`, `modulespec.py`)
+
 ## [0.9.0] - 2026-12-07
 
 ### Added
