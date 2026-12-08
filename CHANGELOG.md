@@ -10,24 +10,7 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
-### Added
-- **Module palette is now searchable:** the module dropdown is editable, so
-  typing any substring of a module name filters it live (e.g. `gol` ->
-  `find_gold`). (`picasso_workflow/gui.py`)
-- **A module is auto-added on the first parameter change** while composing it,
-  so a forgotten "Add module" click no longer loses the edit. The module then
-  switches to edit mode, so a second parameter change updates it in place
-  rather than adding a duplicate. (`picasso_workflow/gui.py`)
-
-### Changed
-- **Render tab: the data-selection tree starts collapsed** (expand to drill in).
-  (`picasso_workflow/render_tab.py`)
-
-### Fixed
-- **`picasso_pick_fiducials` now warns when no fiducials are found** instead of
-  silently writing an empty file (which would make a downstream
-  `undrift_from_picked` / `align_channels` fail cryptically) -- parity with
-  `find_gold`. (`picasso_workflow/picasso_set/analyse_picks.py`)
+## [0.10.0] - 2026-12-08
 
 ### Added
 - **New `picasso_pick_fiducials` module** -- the picasso-native analogue of
@@ -38,8 +21,20 @@ This file was started after v0.5.6; earlier history is in the git log.
   (plus a non-fiducial file, and an optional `remove` to keep only the
   non-fiducial locs). Unlike `find_gold`'s blinking-kinetics picker this is
   image-density-based, so the two may select somewhat different markers -- it
-  is offered alongside `find_gold`, not as a replacement.
+  is offered alongside `find_gold`, not as a replacement. It warns when no
+  fiducials are found rather than silently writing an empty file.
   (`picasso_workflow/picasso_set/analyse_picks.py`, `params.py`, `modulespec.py`)
+- **The module palette is searchable:** the module dropdown is editable, so
+  typing any substring of a module name filters it live (e.g. `gol` ->
+  `find_gold`). (`picasso_workflow/gui.py`)
+- **A module is auto-added on the first parameter change** while composing it,
+  so a forgotten "Add module" click no longer loses the edit. The module then
+  switches to edit mode, so a second parameter change updates it in place
+  rather than adding a duplicate. (`picasso_workflow/gui.py`)
+
+### Changed
+- **Render tab: the data-selection tree starts collapsed** (expand to drill in).
+  (`picasso_workflow/render_tab.py`)
 
 ## [0.9.0] - 2026-12-07
 
