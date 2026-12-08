@@ -378,7 +378,8 @@ class RenderTab(QtWidgets.QWidget):
                         self.locs_tree.addTopLevelItem(group)
                     else:
                         parent.addChild(group)
-                    group.setExpanded(True)
+                    # Collapsed by default -- the user expands to drill in.
+                    group.setExpanded(False)
                     groups[prefix] = group
                 parent = group
             item = QtWidgets.QTreeWidgetItem([filename])
