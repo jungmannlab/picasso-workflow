@@ -106,6 +106,10 @@ PICASSO_SET_SUMMARIES: dict[str, str] = {
         "Correct localization coordinates for drift with fiducials "
         "(native picasso CLI: undrift_fiducials)."
     ),
+    "picasso_pick_fiducials": (
+        "Find fiducial markers and save their localizations "
+        "(native picasso Render: Tools > Pick Fiducials)."
+    ),
     "picasso_link": (
         "Link localizations in consecutive frames "
         "(native picasso CLI: link)."
@@ -535,6 +539,29 @@ PICASSO_SET_PARAMS: dict[str, tuple[dict, dict]] = {
             ),
             filepath_driftfile=_fp("Drift table text file"),
             fp_fig_drift=_fp("Drift plot figure"),
+        ),
+    ),
+    "picasso_pick_fiducials": (
+        {
+            "remove": {
+                "type": "bool",
+                "description": (
+                    "If set, drop the fiducial localizations and keep only "
+                    "the non-fiducial ones as the current dataset."
+                ),
+                "default": False,
+                "required": False,
+            },
+        },
+        _results(
+            nlocs=_NLOCS_RESULT,
+            n_fiducials={
+                "type": "int",
+                "description": "Number of fiducial markers found",
+                "min": 0,
+            },
+            filepath_fiducials=_fp("Fiducial localizations hdf5"),
+            filepath_nonfiducials=_fp("Non-fiducial localizations hdf5"),
         ),
     ),
     "picasso_link": (

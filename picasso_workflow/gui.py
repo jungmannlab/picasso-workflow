@@ -10780,6 +10780,9 @@ class Window(QtWidgets.QMainWindow):
             -1
         )  # -1 means not editing an existing item
         self.editing_workflow_tab = -1  # 0 = single, 1 = aggregation
+        # True while a module's parameter form is being populated, so the
+        # programmatic value-setting does not trigger the compose-time auto-add.
+        self._loading_parameters = False
         # When editing a branch sub-module, this holds
         # {"section": "branch"|"join", "sub": int}; None for a top-level module.
         self.editing_workflow_subnode = None
@@ -11743,6 +11746,20 @@ class Window(QtWidgets.QMainWindow):
                 and not self._is_experimental(name)
             ]
         )
+        # Make the (long) palette searchable: type any substring of a module
+        # name (e.g. "gol" -> "find_gold") to filter the dropdown live. Editable
+        # with no-insert so typing never adds a bogus item; the completer is
+        # bound to the combo's model, so it follows _refresh_module_palette.
+        self.module_combobox.setEditable(True)
+        self.module_combobox.setInsertPolicy(
+            QtWidgets.QComboBox.InsertPolicy.NoInsert
+        )
+        _mod_completer = self.module_combobox.completer()
+        _mod_completer.setCompletionMode(
+            QtWidgets.QCompleter.CompletionMode.PopupCompletion
+        )
+        _mod_completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        _mod_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.module_combobox.currentTextChanged.connect(self.on_module_changed)
         current_layout.addWidget(self.module_combobox)
 
@@ -21054,11 +21071,33 @@ class Window(QtWidgets.QMainWindow):
     def _on_parameter_changed(self):
         """Called when a parameter textbox loses focus (editingFinished signal)."""
         self._validate_parameters()
+        # Auto-add on the FIRST parameter change while composing a new module,
+        # so a forgotten "Add module" click does not lose the edit. Guards: not
+        # during programmatic population; not already editing an existing item;
+        # a real module is selected; and the form is valid (required params
+        # filled, so add_module won't insert an invalid module). add_module
+        # switches to editing the just-added module, so a second parameter
+        # change falls through to the auto-save below instead of adding again.
+        if (
+            not self._loading_parameters
+            and not self._editing_existing_module()
+            and self.module_combobox.currentText() != "Select module"
+            and self.add_module_button.isEnabled()
+        ):
+            self.add_module()
+            self._update_module_button_mode()
+            return
         # Auto-save parameters if editing an existing workflow item
         self._update_editing_workflow_item()
 
     def on_module_changed(self, text):
         """Update the module description when a new module is selected."""
+        # The combo is editable (searchable): while the user types a substring
+        # to filter, currentTextChanged fires per keystroke with partial text
+        # that is not a real module. Act only on the placeholder or a genuine
+        # palette item (picked from the completer); ignore partial text.
+        if text != "Select module" and self.module_combobox.findText(text) < 0:
+            return
         # Clear editing state when user manually changes module
         # (This is only called via signal when not blocked, i.e., manual user action)
         if not self.module_combobox.signalsBlocked():
@@ -21177,8 +21216,15 @@ class Window(QtWidgets.QMainWindow):
             self._clear_parameter_layout()
             self.parameter_widgets.clear()
 
-            # Populate new parameter widgets
-            self._populate_parameter_widgets(module_params, module_name=text)
+            # Populate new parameter widgets (guarded so the programmatic
+            # value-setting does not trip the compose-time auto-add).
+            self._loading_parameters = True
+            try:
+                self._populate_parameter_widgets(
+                    module_params, module_name=text
+                )
+            finally:
+                self._loading_parameters = False
 
             # branch: sub-workflows are edited inline as indented rows.
             if text == "branch":

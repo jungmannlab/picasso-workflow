@@ -617,5 +617,44 @@ class TestRipleyCoordsIntegration(PicassoIntegrationBase):
         np.testing.assert_allclose(coords[:, 1], mols["y"].to_numpy())
 
 
+class TestPickFiducialsIntegration(PicassoIntegrationBase):
+    def test_pick_fiducials_finds_and_splits(self):
+        """picasso_pick_fiducials: real find_fiducials detects a dense marker
+        (picks + box returned in nm) and the module splits / removes it.
+
+        A mock can't see that find_fiducials returns nm coordinates; this run
+        does -- the fiducial mask (radius box/2 around each nm pick) must land
+        on the planted marker, not everywhere or nowhere.
+        """
+        rng = np.random.default_rng(3)
+        frames = 1000
+        records = []
+        # A dense fiducial: one tight bright spot present in every frame.
+        for f in range(frames):
+            records.append(
+                (f, 5000.0 + rng.normal(0, 15), 5000.0 + rng.normal(0, 15))
+            )
+        # Sparse background spread wide (few locs) -> not a fiducial.
+        for _ in range(60):
+            records.append(
+                (
+                    int(rng.integers(0, frames)),
+                    rng.uniform(1000, 60000),
+                    rng.uniform(1000, 60000),
+                )
+            )
+        ap = self._ap_with(_locs_frame(records, frames))
+        n_in = len(ap.locs)
+
+        _, results = ap.picasso_pick_fiducials(0, {"remove": True})
+
+        # Real detection happened (nm picks resolved to the dense marker).
+        self.assertGreaterEqual(results["n_fiducials"], 1)
+        # Removing the fiducial drops its ~1000 dense locs but keeps the
+        # scattered background -- i.e. it split, not "all" or "nothing".
+        self.assertLess(len(ap.locs), n_in)
+        self.assertGreaterEqual(len(ap.locs), 10)
+
+
 if __name__ == "__main__":
     unittest.main()
