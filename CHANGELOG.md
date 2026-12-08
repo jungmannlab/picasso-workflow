@@ -10,6 +10,10 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Changed
+- **Render tab: the data-selection tree starts collapsed** (expand to drill in).
+  (`picasso_workflow/render_tab.py`)
+
 ### Fixed
 - **`picasso_pick_fiducials` now warns when no fiducials are found** instead of
   silently writing an empty file (which would make a downstream
