@@ -10,6 +10,15 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Added
+- **Module palette is now searchable:** the module dropdown is editable, so
+  typing any substring of a module name filters it live (e.g. `gol` ->
+  `find_gold`). (`picasso_workflow/gui.py`)
+- **A module is auto-added on the first parameter change** while composing it,
+  so a forgotten "Add module" click no longer loses the edit. The module then
+  switches to edit mode, so a second parameter change updates it in place
+  rather than adding a duplicate. (`picasso_workflow/gui.py`)
+
 ### Changed
 - **Render tab: the data-selection tree starts collapsed** (expand to drill in).
   (`picasso_workflow/render_tab.py`)
