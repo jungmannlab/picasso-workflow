@@ -28,5 +28,22 @@ rem Give Windows a moment to release the file handles before RMDir runs.
 rem (ping is the console-safe sleep idiom; `timeout` can error with no stdin.)
 ping -n 3 127.0.0.1 >nul 2>&1
 
+rem Delete the Start Menu / Desktop shortcuts. They live OUTSIDE the install
+rem prefix, so the uninstaller's `RMDir /r <prefix>` would otherwise leave them
+rem behind (the stale icon users hit after uninstalling). Delegate to
+rem create_shortcuts.vbs in "remove" mode: it reads the installed-shortcuts.txt
+rem manifest it wrote at install (absolute paths, from the authoritative
+rem SpecialFolders -- so a redirected Desktop is handled too) and deletes exactly
+rem those .lnk files. Doing the delete in VBScript rather than `for /f`+`del`
+rem avoids cmd's OEM-vs-ANSI code-page mismatch on a non-ASCII profile path.
+rem %~dp0 is this script's dir = the install prefix; strip its trailing
+rem backslash before quoting so the arg isn't swallowed by `\"` escaping.
+rem Best-effort: a missing script/manifest or already-gone shortcut is ignored.
+set "HERE=%~dp0"
+set "HERE=%HERE:~0,-1%"
+if exist "%HERE%\create_shortcuts.vbs" (
+    cscript //nologo "%HERE%\create_shortcuts.vbs" "%HERE%" remove >nul 2>&1
+)
+
 endlocal
 exit /b 0

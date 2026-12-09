@@ -14,10 +14,33 @@ set "PILOG=%PREFIX%\post_install.log"
 
 rem Bundled wheel is copied flat into %PREFIX% (via `extra_files`). --find-links
 rem lets pip install it while pulling picassosr + the rest from PyPI wheels.
-rem PYTHONNOUSERSITE=1 keeps a stray %APPDATA%\Python user-site from shadowing
-rem the bundled env during the install (the documented ~/.local trap).
-set "PYTHONNOUSERSITE=1"
-"%PYTHON%" -m pip install --no-input --no-warn-script-location --find-links "%PREFIX%" picasso_workflow
+rem
+rem constructor runs this script in a HIDDEN console, so a bare `pip install`
+rem shows the user nothing while it downloads several hundred MB (PyQt6, numba,
+rem scipy, ...) -- the NSIS bar just sits there for minutes and looks hung. So
+rem run pip in a VISIBLE, titled console (`start /wait`) with the progress bar
+rem forced on: the user sees live download progress and knows it's working.
+rem The pip command lives in a tiny generated helper .bat to sidestep the
+rem nested-quoting trap of `start ... cmd /c "..."`. PYTHONNOUSERSITE=1 (set in
+rem the helper) keeps a stray %APPDATA%\Python user-site from shadowing the
+rem bundled env during the install (the documented ~/.local trap). --log keeps a
+rem full pip log in the prefix for diagnosis even though the console is live.
+set "PIPBAT=%PREFIX%\pip-install-step.bat"
+> "%PIPBAT%" echo @echo off
+>> "%PIPBAT%" echo title Installing picasso-workflow
+>> "%PIPBAT%" echo echo.
+>> "%PIPBAT%" echo echo   Installing picasso-workflow and its dependencies...
+>> "%PIPBAT%" echo echo.
+>> "%PIPBAT%" echo echo   This downloads several hundred MB from PyPI (PyQt6, numba,
+>> "%PIPBAT%" echo echo   scipy, ...) and can take a few minutes. Live progress is shown
+>> "%PIPBAT%" echo echo   below; this window closes by itself when the install finishes.
+>> "%PIPBAT%" echo echo.
+>> "%PIPBAT%" echo set "PYTHONNOUSERSITE=1"
+>> "%PIPBAT%" echo "%PYTHON%" -m pip install --no-input --no-warn-script-location --progress-bar on --find-links "%PREFIX%" --log "%PREFIX%\pip-install.log" picasso_workflow
+>> "%PIPBAT%" echo exit /b %%errorlevel%%
+
+>> "%PILOG%" echo running pip install in a visible console (start /wait)
+start "Installing picasso-workflow" /wait "%PIPBAT%"
 set "PIPRC=%errorlevel%"
 >> "%PILOG%" echo pip install exit=%PIPRC%
 if not "%PIPRC%"=="0" exit /b %PIPRC%
