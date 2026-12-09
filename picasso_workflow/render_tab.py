@@ -104,7 +104,7 @@ def enumerate_locs_files(run_folder: str) -> list[tuple[str, str]]:
 def _patch_render_view_viewport(picasso_render) -> None:
     """Guard picasso Render's ``View.viewport`` against an early resize.
 
-    picasso's ``View`` (through ``picassosr`` 1.0.0rc1) assigns
+    picasso's ``View`` (through ``picassosr`` 1.0.0rc2) assigns
     ``self.viewport`` only during its first full draw, but localizations load
     on a background thread. A ``resizeEvent`` that arrives after the locs
     populate (``n_channels`` > 0) yet before that first draw calls

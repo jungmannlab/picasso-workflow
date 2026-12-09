@@ -10,6 +10,11 @@ This file was started after v0.5.6; earlier history is in the git log.
 
 ## [Unreleased]
 
+### Changed
+- **Require `picassosr>=1.0.0rc2`** (was `rc1`). Verified against rc2: the
+  picasso contract test and the full suite (incl. the real-picasso integration
+  tests) pass with no API changes. (`pyproject.toml`)
+
 ## [0.10.0] - 2026-12-08
 
 ### Added
