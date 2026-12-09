@@ -14,6 +14,22 @@ This file was started after v0.5.6; earlier history is in the git log.
 - **Require `picassosr>=1.0.0rc2`** (was `rc1`). Verified against rc2: the
   picasso contract test and the full suite (incl. the real-picasso integration
   tests) pass with no API changes. (`pyproject.toml`)
+- **Windows installer: the post-install step now runs in a visible console
+  with live progress.** The lengthy `pip install` (which downloads several
+  hundred MB -- PyQt6, numba, scipy, ...) previously ran in constructor's
+  hidden console, so the NSIS bar sat still for minutes and looked hung. It now
+  runs in a titled console window (`start /wait`) with pip's progress bar forced
+  on, so the user sees it working; a full `pip-install.log` is kept in the
+  install folder for diagnosis. (`release/post_install.bat`)
+
+### Fixed
+- **Windows installer: uninstalling now removes the Start Menu and Desktop
+  shortcuts.** They live outside the install prefix, so the uninstaller's
+  `RMDir /r <prefix>` left them behind as dead icons. `create_shortcuts.vbs`
+  now records each `.lnk` it creates (using the authoritative `SpecialFolders`
+  paths, so a OneDrive/roaming-redirected Desktop is handled) in
+  `installed-shortcuts.txt`, and `pre_uninstall.bat` deletes exactly those at
+  uninstall. (`release/create_shortcuts.vbs`, `release/pre_uninstall.bat`)
 
 ## [0.10.0] - 2026-12-08
 
